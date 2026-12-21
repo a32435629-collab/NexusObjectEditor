@@ -168,8 +168,8 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
         if (object->type == ObjectType::Button) {
-            file << "    if (ImGui::Button(\\"" << EscapeCppString(object->name) << "##" << id
-                 << "\\", ImVec2(" << w << "f, " << h << "f))) {";
+            file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
+                 << "\", ImVec2(" << w << "f, " << h << "f))) {";
             const auto binding = gButtonScripts.find(id);
             if (binding != gButtonScripts.end()) {
                 const auto script = gScripts.find(binding->second);
