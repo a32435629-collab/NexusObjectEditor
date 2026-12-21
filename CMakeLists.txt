@@ -25,5 +25,5 @@ add_subdirectory(Snap)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
-    message(STATUS "Tests are not wired up yet; test targets will be added with the test framework.")
+    add_subdirectory(Tests)
 endif()
