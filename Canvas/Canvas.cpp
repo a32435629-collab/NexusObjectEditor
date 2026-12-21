@@ -116,7 +116,8 @@ bool Canvas::pointerDown(const PointerEvent& event) {
     else if(hasModifier(event.modifiers,InputModifiers::Shift))op=SelectionOperation::Add;
     const auto hit=selection_.hitTest(p);
     if(hit) {
-        selection_.select(*hit,op);
+        if(op!=SelectionOperation::Replace || !selection_.isSelected(*hit))
+            selection_.select(*hit,op);
         if(selection_.isSelected(*hit)) {
             dragItems_.clear();
             for(ObjectId id:selection_.selected())
