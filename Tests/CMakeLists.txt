@@ -6,6 +6,7 @@ target_link_libraries(NexusObjectEditorTests PRIVATE
     NexusObjectEditor::Snap
     NexusObjectEditor::Hierarchy
     NexusObjectEditor::Canvas
+    NexusObjectEditor::Gizmo
     NexusObjectEditor::Rendering
 )
 if(MSVC)
