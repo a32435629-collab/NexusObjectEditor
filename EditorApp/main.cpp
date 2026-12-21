@@ -157,7 +157,7 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float w = object->transform.size.x;
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
-        if (object->type == ObjectType::Custom) {
+        if (object->type == ObjectType::Button) {
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
                  << "\", ImVec2(" << w << "f, " << h << "f))) { /* TODO: action */ }\n";
         } else {
@@ -216,7 +216,7 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
 static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Hierarchy");
     if(ImGui::Button("+ Button")){
-        ObjectId id=registry.create("Button",ObjectType::Custom);
+        ObjectId id=registry.create("Button",ObjectType::Button);
         if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=10.0f;o->transform.position={100,100};o->transform.size={150,42};o->fillColor={0.20f,0.42f,0.78f,1};}
         canvas.selection().select(id);
     }
@@ -287,7 +287,7 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     ImGuiDrawListContext renderer(draw);
     canvas.render(renderer);
     for (const UIObject* object : registry.objects()) {
-        if (!object || object->type != ObjectType::Custom || !object->visible) continue;
+        if (!object || object->type != ObjectType::Button || !object->visible) continue;
         const Vec2 center = canvas.input().canvasToScreen(object->bounds().center());
         draw->AddText({center.x - ImGui::CalcTextSize(object->name.c_str()).x * 0.5f,
                        center.y - ImGui::GetTextLineHeight() * 0.5f},
