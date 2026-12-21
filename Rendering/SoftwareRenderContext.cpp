@@ -94,9 +94,28 @@ void SoftwareRenderContext::fillRoundedRect(const Rect& r, float radius, Color c
 
 void SoftwareRenderContext::strokeRoundedRect(const Rect& r, float radius, Color c, float w) {
     w = std::max(1.0f,w);
-    fillRoundedRect(r,radius,c);
-    Rect inner{{r.min.x+w,r.min.y+w},{r.max.x-w,r.max.y-w}};
-    if (!inner.isEmpty()) fillRoundedRect(inner,std::max(0.0f,radius-w),{0,0,0,0});
+    radius = std::clamp(radius, 0.0f, std::min(r.width(), r.height())*0.5f);
+    const Rect inner{{r.min.x+w,r.min.y+w},{r.max.x-w,r.max.y-w}};
+    const float innerRadius=std::max(0.0f,radius-w);
+    const Clip area=clipped(r);
+    const float outerRadius2=radius*radius;
+    const float innerRadius2=innerRadius*innerRadius;
+    for(int y=area.top;y<area.bottom;++y) for(int x=area.left;x<area.right;++x) {
+        const float px=static_cast<float>(x)+0.5f, py=static_cast<float>(y)+0.5f;
+        const float ocx=std::clamp(px,r.min.x+radius,r.max.x-radius);
+        const float ocy=std::clamp(py,r.min.y+radius,r.max.y-radius);
+        const float odx=px-ocx, ody=py-ocy;
+        if(odx*odx+ody*ody>outerRadius2) continue;
+        bool insideInner=false;
+        if(!inner.isEmpty()) {
+            const float icx=std::clamp(px,inner.min.x+innerRadius,inner.max.x-innerRadius);
+            const float icy=std::clamp(py,inner.min.y+innerRadius,inner.max.y-innerRadius);
+            const float idx=px-icx, idy=py-icy;
+            insideInner=idx*idx+idy*idy<=innerRadius2 &&
+                px>=inner.min.x && px<inner.max.x && py>=inner.min.y && py<inner.max.y;
+        }
+        if(!insideInner) blendPixel(x,y,c);
+    }
 }
 
 void SoftwareRenderContext::fillEllipse(const Rect& r, Color c) {
