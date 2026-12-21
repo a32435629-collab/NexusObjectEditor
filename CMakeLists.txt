@@ -18,6 +18,7 @@ add_subdirectory(Gizmo)
 add_subdirectory(Rendering)
 add_subdirectory(Hierarchy)
 add_subdirectory(History)
+add_subdirectory(Input)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
