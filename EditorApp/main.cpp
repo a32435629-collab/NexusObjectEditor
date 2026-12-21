@@ -373,16 +373,16 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
  if(widgets.empty()){report="No supported ImGui widgets found in C++ source.";return false;}
  ObjectId root=registry.create(window,ObjectType::Container);
  if(UIObject* o=registry.find(root)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=12;o->transform.position={l.x,l.y};o->transform.setSize({l.w,l.h});o->fillColor={0.075f,0.085f,0.115f,0.96f};o->strokeColor={0.24f,0.29f,0.40f,1};o->strokeWidth=1;}
- float flowX=24,flowY=52,rowHeight=0;int count=1,exactCount=0;
+ float flowX=24,flowY=52,rowHeight=0;float contentBottom=l.y+l.h;int count=1,exactCount=0;
  for(const auto& w:widgets){
   float x=0,y=0;
   if(w.hasPosition){x=l.x+w.x;y=l.y+w.y;++exactCount;}
   else{if(flowX+w.w>l.w-20){flowX=24;flowY+=rowHeight+10;rowHeight=0;}x=l.x+flowX;y=l.y+flowY;flowX+=w.w+12;rowHeight=std::max(rowHeight,w.h);}
-  ObjectId id=registry.create(w.name,w.type);
+  contentBottom=std::max(contentBottom,y+w.h+18.0f);\n  ObjectId id=registry.create(w.name,w.type);
   if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6;o->transform.position={x,y};o->transform.setSize({w.w,w.h});o->fillColor=w.type==ObjectType::Button?Color{0.20f,0.38f,0.68f,1}:Color{0.13f,0.15f,0.20f,1};o->strokeColor={0.30f,0.36f,0.46f,1};o->strokeWidth=1;}
   ++count;
  }
- if(UIObject* o=registry.find(root))o->transform.size.y=std::max(o->transform.size.y,y-l.y+70);
+ if(UIObject* o=registry.find(root))o->transform.size.y=std::max(o->transform.size.y,contentBottom-l.y);
  canvas.selection().select(root);std::ostringstream msg;msg<<"Nexus AI recreated '"<<window<<"': "<<count<<" objects. ";
  msg<<(li==layouts.end()?"INI window entry not found; fallback layout used.":"Window position and size restored from INI.");
  msg<<" Restored explicit positions for "<<exactCount<<" of "<<widgets.size()<<" widgets from SetCursorPos and explicit sizes from ImVec2 where present. C++ event logic is not executed.";report=msg.str();return true;
