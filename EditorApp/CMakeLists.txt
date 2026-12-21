@@ -34,6 +34,7 @@ if(WIN32 AND NEXUS_EDITOR_BUILD_APP)
         NexusObjectEditorImGui
         NexusObjectEditor::Canvas
         NexusObjectEditor::Core
+        NexusObjectEditor::Gizmo
         d3d11 dxgi
     )
     target_compile_features(NexusObjectEditorApp PRIVATE cxx_std_17)
