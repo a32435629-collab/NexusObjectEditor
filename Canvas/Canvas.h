@@ -17,6 +17,7 @@ struct CanvasStyle {
     Color majorGrid{0.25f, 0.27f, 0.30f, 0.8f};
     Color marqueeFill{0.20f, 0.48f, 0.95f, 0.16f};
     Color marqueeOutline{0.30f, 0.60f, 1.0f, 0.95f};
+    Color snapGuide{1.0f, 0.30f, 0.32f, 0.95f};
     float gridSpacing{20.0f};
     int majorGridEvery{5};
     bool showGrid{true};
@@ -60,6 +61,7 @@ private:
     std::vector<DragItem> dragItems_;
     Vec2 dragStart_{};
     Rect dragBounds_{};
+    std::vector<SnapGuide> activeGuides_;
     bool dragging_{false};
     bool panning_{false};
     Vec2 lastPointer_{};
