@@ -16,6 +16,7 @@ add_subdirectory(Core)
 add_subdirectory(ObjectExplorer)
 add_subdirectory(Gizmo)
 add_subdirectory(Rendering)
+add_subdirectory(Hierarchy)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
