@@ -342,7 +342,8 @@ static std::string NexusAIFirstLabel(const std::string& a) {
  bool q=false,e=false;std::string v;
  for(char c:a){if(!q){if(c=='"'){q=true;continue;}if(c==','||c==')')break;}
  else if(e){v+=c;e=false;}else if(c=='\\')e=true;else if(c=='"')break;else v+=c;}
- return v;
+ const auto hidden=v.find("##");if(hidden!=std::string::npos)v.erase(hidden);
+ return NexusAITrim(v);
 }
 static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* cpp,const char* ini,std::string& report) {
  std::ifstream file(cpp,std::ios::binary);if(!file){report="Cannot open C++ source.";return false;}
