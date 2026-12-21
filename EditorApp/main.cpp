@@ -371,10 +371,13 @@ static bool ImportIniSettings() {
     return true;
 }
 
-static void DrawUIBuilder(const ObjectRegistry& registry) {
+static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::Begin("UI Builder / C++ Script");
-    ImGui::TextDisabled("Compose UI elements and connections, then export C++.");
+    ImGui::TextDisabled("Import existing UI or compose elements and export C++.");
     ImGui::Text("Objects: %zu   Connections: %zu", registry.size(), gConnections.size());
+    if (ImGui::Button("Import UI / C++", ImVec2(160,0)))
+        gBuilderStatus = ImportFile(registry, canvas) ? "File imported." : "Import cancelled or failed.";
+    ImGui::SameLine();
     if (ImGui::Button("Export UI to .cpp", ImVec2(160,0)))
         gBuilderStatus = SaveGeneratedUIScript(registry,gConnections) ? "C++ UI script saved." : "Save cancelled or failed.";
     ImGui::SameLine();
@@ -752,7 +755,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::SameLine();
         ImGui::BeginChild("RightPanel",ImVec2(285,0),true);DrawInspector(registry,canvas);ImGui::EndChild();
         ImGui::EndChild();
-        DrawUIBuilder(registry);
+        DrawUIBuilder(registry,canvas);
         ImGui::End();
         ImGui::Render();
         const float clear[4]={0.055f,0.060f,0.070f,1.0f};
