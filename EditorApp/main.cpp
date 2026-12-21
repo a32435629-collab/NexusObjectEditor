@@ -13,6 +13,7 @@
 #include <utility>
 #include <commdlg.h>
 #include <vector>
+#include <unordered_map>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -42,6 +43,10 @@ static bool gConnectMode = false;
 static ObjectId gConnectSource{};
 static ObjectId gContextObject{};
 static std::string gBuilderStatus;
+struct ScriptAsset { std::string path; std::string functionName = "OnClick"; std::string source; };
+static std::unordered_map<unsigned long long, ScriptAsset> gScripts;
+static std::unordered_map<unsigned long long, unsigned long long> gButtonScripts;
+static unsigned long long gEditingScript = 0;
 
 static void DrawGizmoOverlay(ImDrawList* draw, const UIObject& object, const CanvasInput& input) {
     const Rect world = object.bounds();
@@ -208,6 +213,35 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         float degrees=object->transform.rotation*57.2957795f;
         if(ImGui::DragFloat("Rotation", &degrees,0.25f))object->transform.rotation=degrees*0.0174532925f;
     }
+    if (object->type == ObjectType::Custom) {
+        const auto key = static_cast<unsigned long long>(object->id.value());
+        ScriptAsset& script = gScripts[key];
+        ImGui::Separator(); ImGui::Text("C++ Script Object");
+        char path[512]{}; std::snprintf(path,sizeof(path),"%s",script.path.c_str());
+        if(ImGui::InputText("Source path",path,sizeof(path)))script.path=path;
+        char fn[128]{}; std::snprintf(fn,sizeof(fn),"%s",script.functionName.c_str());
+        if(ImGui::InputText("Function",fn,sizeof(fn)))script.functionName=fn;
+        static char source[16384]{};
+        if(gEditingScript!=key){std::snprintf(source,sizeof(source),"%s",script.source.c_str());gEditingScript=key;}
+        ImGui::TextDisabled("C++ source");
+        if(ImGui::InputTextMultiline("##cpp_source",source,sizeof(source),ImVec2(-1,240),ImGuiInputTextFlags_AllowTabInput))script.source=source;
+        if(ImGui::Button("Save script as .cpp")){
+            char savePath[MAX_PATH]="Script.cpp"; OPENFILENAMEA d{}; d.lStructSize=sizeof(d);
+            d.lpstrFilter="C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0"; d.lpstrFile=savePath; d.nMaxFile=MAX_PATH; d.lpstrDefExt="cpp"; d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+            if(GetSaveFileNameA(&d)){std::ofstream out(savePath,std::ios::binary);if(out){out<<script.source;script.path=savePath;}}
+        }
+    }
+    if (object->type == ObjectType::Button) {
+        const auto key=static_cast<unsigned long long>(object->id.value());
+        ImGui::Separator(); ImGui::Text("Click action");
+        const char* preview="None"; auto current=gButtonScripts.find(key);
+        if(current!=gButtonScripts.end()){auto it=gScripts.find(current->second);if(it!=gScripts.end()){for(const UIObject* s:registry.objects())if(s&&static_cast<unsigned long long>(s->id.value())==current->second)preview=s->name.c_str();}}
+        if(ImGui::BeginCombo("Script object",preview)){
+            if(ImGui::Selectable("None",current==gButtonScripts.end()))gButtonScripts.erase(key);
+            for(const UIObject* s:registry.objects())if(s&&s->type==ObjectType::Custom){const auto sid=static_cast<unsigned long long>(s->id.value());if(ImGui::Selectable(s->name.c_str(),current!=gButtonScripts.end()&&current->second==sid))gButtonScripts[key]=sid;}
+            ImGui::EndCombo();
+        }
+    }
     if(ImGui::CollapsingHeader("Appearance",ImGuiTreeNodeFlags_DefaultOpen)){
         float color[4]={object->fillColor.r,object->fillColor.g,object->fillColor.b,object->fillColor.a};
         if(ImGui::ColorEdit4("Fill",color))object->fillColor={color[0],color[1],color[2],color[3]};
@@ -227,6 +261,13 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     if(ImGui::Button("+ Button")){
         ObjectId id=registry.create("Button",ObjectType::Button);
         if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=10.0f;o->transform.position={100,100};o->transform.size={150,42};o->fillColor={0.20f,0.42f,0.78f,1};}
+        canvas.selection().select(id);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("+ Script")) {
+        ObjectId id = registry.create("C++ Script", ObjectType::Custom);
+        if (UIObject* script = registry.find(id)) { script->visible = false; script->transform.size = {0,0}; }
+        gScripts[static_cast<unsigned long long>(id.value())] = {};
         canvas.selection().select(id);
     }
     ImGui::SameLine();
