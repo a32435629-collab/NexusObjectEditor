@@ -59,5 +59,7 @@ The desktop editor includes a visual UI construction workflow:
 - Connections are drawn on the canvas with arrowheads.
 - Right-click an object on the canvas to open its context menu. The menu exposes selection, duplication, deletion, position, size, visibility and lock controls.
 - Export the current scene to a C++ source file with **Export UI to .cpp**. The generated file contains Dear ImGui layout calls and a connection table.
+- Add **Script** objects to edit C++ source in the Inspector, set a source path and callback function, and save the script as a `.cpp` file.
+- Select a button and assign a Script object under **Click action**. The generated UI includes the script source path and invokes the configured function when the button is clicked.
 
 The former direct OpenAI API integration has been removed. The visual builder and deterministic C++ exporter are not presented as an AI model; a locally owned AI/model layer is a separate implementation task.
