@@ -1,0 +1,5 @@
+add_library(NexusObjectEditorInput STATIC CanvasInput.cpp CursorManager.cpp KeyboardShortcuts.cpp MouseInteraction.cpp)
+add_library(NexusObjectEditor::Input ALIAS NexusObjectEditorInput)
+target_include_directories(NexusObjectEditorInput PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>)
+target_compile_features(NexusObjectEditorInput PUBLIC cxx_std_17)
+target_link_libraries(NexusObjectEditorInput PUBLIC NexusObjectEditor::Core)
