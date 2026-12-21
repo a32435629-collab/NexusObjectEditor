@@ -21,7 +21,7 @@ void gridTests(){
  auto p=GridSnap::snapPoint({17,7},s);
  check(near(p.x,15)&&near(p.y,15),"grid snap rounds both axes");
  auto d=GridSnap::snapDelta({5,5},{8,8},s);
- check(near(d.x,10)&&near(d.y,20),"grid snap calculates delta");
+ check(near(d.x,10)&&near(d.y,10),"grid snap calculates delta");
  s.enabled=false; p=GridSnap::snapPoint({13,17},s);
  check(near(p.x,13)&&near(p.y,17),"disabled grid leaves point unchanged");
 }
