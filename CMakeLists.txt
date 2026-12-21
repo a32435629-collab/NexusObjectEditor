@@ -23,6 +23,7 @@ add_subdirectory(Inspector)
 add_subdirectory(Selection)
 add_subdirectory(Snap)
 add_subdirectory(Canvas)
+add_subdirectory(EditorApp)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
