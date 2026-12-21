@@ -147,7 +147,9 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
          << connections.size() << "> kUIConnections = {{\n";
     for (const auto& link : connections)
         file << "    {" << link.from.value() << "ull, " << link.to.value() << "ull},\n";
-    file << "}};\n\nvoid DrawGeneratedUI()\n{\n    ImGui::Begin(\"Generated UI\");\n";
+    file << "}};\\n\\ninline bool IsUIConnected(unsigned long long from, unsigned long long to) {\\n"
+            "    for (const auto& edge : kUIConnections) if (edge.first == from && edge.second == to) return true;\\n"
+            "    return false;\\n}\\n\\nvoid DrawGeneratedUI()\\n{\\n    ImGui::Begin(\\"Generated UI\\");\\n";
 
     for (const UIObject* object : registry.objects()) {
         if (!object || !object->visible) continue;
@@ -161,7 +163,14 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
                  << "\", ImVec2(" << w << "f, " << h << "f))) { /* TODO: action */ }\n";
         } else {
-            file << "    ImGui::Dummy(ImVec2(" << w << "f, " << h << "f));\n";
+            const int red = static_cast<int>(std::clamp(object->fillColor.r, 0.0f, 1.0f) * 255.0f);
+            const int green = static_cast<int>(std::clamp(object->fillColor.g, 0.0f, 1.0f) * 255.0f);
+            const int blue = static_cast<int>(std::clamp(object->fillColor.b, 0.0f, 1.0f) * 255.0f);
+            const int alpha = static_cast<int>(std::clamp(object->fillColor.a * object->opacity, 0.0f, 1.0f) * 255.0f);
+            const float rounding = object->shape == ShapeType::RoundedRectangle ? object->cornerRadius : 0.0f;
+            file << "    { ImVec2 p = ImGui::GetCursorScreenPos(); ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + "
+                 << w << "f, p.y + " << h << "f), IM_COL32(" << red << "," << green << "," << blue << "," << alpha
+                 << "), " << rounding << "f); ImGui::Dummy(ImVec2(" << w << "f, " << h << "f)); }\n";
         }
     }
     file << "    ImGui::End();\n}\n";
