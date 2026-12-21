@@ -1,3 +1,6 @@
 #include "CanvasInput.h"
-
-// TODO: Implement.
+#include <algorithm>
+#include <cmath>
+namespace nexus::editor {
+void CanvasInput::setCanvasBounds(Rect b)noexcept{bounds_=Rect::normalized(b.min,b.max);}bool CanvasInput::contains(Vec2 p)const noexcept{return bounds_.contains(p);}Vec2 CanvasInput::screenToCanvas(Vec2 p)const noexcept{return (p-bounds_.min-pan_)/zoom_;}Vec2 CanvasInput::canvasToScreen(Vec2 p)const noexcept{return bounds_.min+pan_+p*zoom_;}void CanvasInput::setView(Vec2 p,float z)noexcept{pan_=p;zoom_=std::clamp(std::isfinite(z)?z:1.0f,0.05f,32.0f);}void CanvasInput::panBy(Vec2 d)noexcept{pan_+=d;}void CanvasInput::zoomAt(Vec2 p,float f,float lo,float hi)noexcept{if(!std::isfinite(f)||f<=0)return;lo=std::max(0.001f,lo);hi=std::max(lo,hi);Vec2 anchor=screenToCanvas(p);zoom_=std::clamp(zoom_*f,lo,hi);pan_=p-bounds_.min-anchor*zoom_;}void CanvasInput::resetView()noexcept{pan_={};zoom_=1;}std::optional<ObjectId> CanvasInput::hitTest(const ObjectRegistry&r,Vec2 p,bool locked)const noexcept{if(!contains(p))return {};Vec2 q=screenToCanvas(p);const UIObject* best=nullptr;for(const UIObject*o:r.objects()){if(!o||!o->visible||(!locked&&o->locked)||!o->transform.bounds().contains(q))continue;if(!best||o->zIndex>best->zIndex||(o->zIndex==best->zIndex&&o->id.value()>best->id.value()))best=o;}return best?std::optional<ObjectId>{best->id}:std::nullopt;}
+}
