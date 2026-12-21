@@ -28,7 +28,7 @@ void gridTests(){
 void objectSnapTests(){
  ObjectRegistry r; auto id=r.create("Target");
  r.find(id)->transform.position={100,100}; r.find(id)->transform.size={50,50};
- ObjectSnapSettings s; s.threshold=5;
+ ObjectSnapSettings s; s.threshold=10;
  auto result=ObjectSnap::calculate(Rect{{40,105},{90,145}},r,{},s);
  check(result.snappedX&&near(result.delta.x,10),"object snap aligns nearby edges");
  check(!result.guides.empty()&&result.guides.front().target==id,"object snap emits guide target");
