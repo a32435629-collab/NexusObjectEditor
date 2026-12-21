@@ -90,6 +90,12 @@ void Canvas::render(IRenderContext& context) {
             if(const UIObject* object=registry_.find(id))
                 selectionRenderer_.draw(*object,transformed,selectedStyle);
         }
+        for(const SnapGuide& guide:activeGuides_) {
+            if(guide.axis==SnapAxis::X)
+                transformed.line({guide.coordinate,guide.start},{guide.coordinate,guide.end},style_.snapGuide,1.0f/input_.zoom());
+            else
+                transformed.line({guide.start,guide.coordinate},{guide.end,guide.coordinate},style_.snapGuide,1.0f/input_.zoom());
+        }
         const auto& marquee=selection_.marquee();
         if(marquee.active()) {
             const Rect r=marquee.bounds();
@@ -139,6 +145,7 @@ void Canvas::updateDrag(Vec2 p) {
     ids.reserve(dragItems_.size());
     for(const auto& item:dragItems_)ids.push_back(item.id);
     const SnapResult snap=snapping_.snapTranslation(dragBounds_,delta,registry_,ids);
+    activeGuides_=snap.guides;
     for(const auto& item:dragItems_) {
         if(UIObject* object=registry_.find(item.id)) {
             object->transform=item.initial;
@@ -164,7 +171,7 @@ bool Canvas::pointerMove(const PointerEvent& event) {
 bool Canvas::pointerUp(const PointerEvent& event) {
     if(event.button==PointerButton::Middle&&panning_){panning_=false;return true;}
     if(event.button!=PointerButton::Left)return false;
-    if(dragging_){updateDrag(input_.screenToCanvas(event.position));dragging_=false;dragItems_.clear();return true;}
+    if(dragging_){updateDrag(input_.screenToCanvas(event.position));dragging_=false;dragItems_.clear();activeGuides_.clear();return true;}
     if(selection_.marquee().active()){selection_.commitMarquee();return true;}
     return false;
 }
@@ -177,7 +184,7 @@ void Canvas::pointerWheel(Vec2 p,float wheel) {
 void Canvas::cancelInteraction() noexcept {
     if(dragging_)for(const auto& item:dragItems_)
         if(UIObject* object=registry_.find(item.id))object->transform=item.initial;
-    dragging_=false;panning_=false;dragItems_.clear();selection_.marquee().cancel();
+    dragging_=false;panning_=false;dragItems_.clear();activeGuides_.clear();selection_.marquee().cancel();
 }
 
 } // namespace nexus::editor
