@@ -353,28 +353,39 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
  const std::regex begin(R"re(ImGui::Begin\s*\(\s*"([^"]+)")re");
  if(std::regex_search(source,m,begin))window=m[1].str();
  auto li=layouts.find(window);NexusAIWindowLayout l=li==layouts.end()?NexusAIWindowLayout{}:li->second;
- struct W{std::string name;ObjectType type;float w,h;std::size_t sourceOrder;};std::vector<W> widgets;
- const std::pair<const char*,ObjectType> calls[]={{"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},{"InputText",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},{"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},{"ProgressBar",ObjectType::Shape}};
+ struct W{std::string name;ObjectType type;float x,y,w,h;std::size_t sourceOrder;bool hasPosition;};std::vector<W> widgets;
+ const std::pair<const char*,ObjectType> calls[]={{"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},{"InputText",ObjectType::Shape},{"InputTextWithHint",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},{"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},{"ProgressBar",ObjectType::Shape},{"ColorEdit3",ObjectType::Shape},{"ColorEdit4",ObjectType::Shape}};
+ const std::regex cursorRx(R"re(ImGui::SetCursorPos\s*\(\s*ImVec2\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+))re");
+ const std::regex sizeRx(R"re(ImVec2\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\))re");
  for(const auto& c:calls){std::regex rx(std::string("ImGui::")+c.first+R"re(\s*\(([^;\n]*)\))re");
-  for(std::sregex_iterator it(source.begin(),source.end(),rx),end;it!=end;++it){std::string label=NexusAIFirstLabel((*it)[1].str());if(label.empty())label=c.first;
+  for(std::sregex_iterator it(source.begin(),source.end(),rx),end;it!=end;++it){
+   const std::size_t at=static_cast<std::size_t>(it->position());const std::string args=(*it)[1].str();
+   std::string label=NexusAIFirstLabel(args);if(label.empty())label=c.first;
    float w=c.second==ObjectType::Button?120.0f:220.0f,h=c.second==ObjectType::Button?34.0f:32.0f;
    if(std::string(c.first)=="ProgressBar"){w=260;h=14;}if(std::string(c.first)=="InputTextMultiline"){w=260;h=90;}
-   widgets.push_back({label,c.second,w,h,static_cast<std::size_t>(it->position())});
+   std::smatch sm;if(std::regex_search(args,sm,sizeRx)){float sw=std::stof(sm[1].str()),sh=std::stof(sm[2].str());if(sw>0)w=sw;if(sh>0)h=sh;}
+   float px=0,py=0;bool positioned=false;const std::string prefix=source.substr(0,at);
+   for(std::sregex_iterator ci(prefix.begin(),prefix.end(),cursorRx),ce;ci!=ce;++ci){px=std::stof((*ci)[1].str());py=std::stof((*ci)[2].str());positioned=true;}
+   widgets.push_back({label,c.second,px,py,w,h,at,positioned});
   }
  }
  std::stable_sort(widgets.begin(),widgets.end(),[](const W& a,const W& b){return a.sourceOrder<b.sourceOrder;});
  if(widgets.empty()){report="No supported ImGui widgets found in C++ source.";return false;}
  ObjectId root=registry.create(window,ObjectType::Container);
  if(UIObject* o=registry.find(root)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=12;o->transform.position={l.x,l.y};o->transform.setSize({l.w,l.h});o->fillColor={0.075f,0.085f,0.115f,0.96f};o->strokeColor={0.24f,0.29f,0.40f,1};o->strokeWidth=1;}
- float x=l.x+24,y=l.y+52;int count=1;
- for(const auto& w:widgets){if(x+w.w>l.x+l.w-20){x=l.x+24;y+=46;}
-  ObjectId id=registry.create(w.name,w.type);if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6;o->transform.position={x,y};o->transform.setSize({w.w,w.h});o->fillColor=w.type==ObjectType::Button?Color{0.20f,0.38f,0.68f,1}:Color{0.13f,0.15f,0.20f,1};o->strokeColor={0.30f,0.36f,0.46f,1};o->strokeWidth=1;}
-  x+=w.w+12;if(w.type==ObjectType::Shape){x=l.x+24;y+=w.h+10;}++count;
+ float flowX=24,flowY=52,rowHeight=0;int count=1,exactCount=0;
+ for(const auto& w:widgets){
+  float x=0,y=0;
+  if(w.hasPosition){x=l.x+w.x;y=l.y+w.y;++exactCount;}
+  else{if(flowX+w.w>l.w-20){flowX=24;flowY+=rowHeight+10;rowHeight=0;}x=l.x+flowX;y=l.y+flowY;flowX+=w.w+12;rowHeight=std::max(rowHeight,w.h);}
+  ObjectId id=registry.create(w.name,w.type);
+  if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6;o->transform.position={x,y};o->transform.setSize({w.w,w.h});o->fillColor=w.type==ObjectType::Button?Color{0.20f,0.38f,0.68f,1}:Color{0.13f,0.15f,0.20f,1};o->strokeColor={0.30f,0.36f,0.46f,1};o->strokeWidth=1;}
+  ++count;
  }
  if(UIObject* o=registry.find(root))o->transform.size.y=std::max(o->transform.size.y,y-l.y+70);
  canvas.selection().select(root);std::ostringstream msg;msg<<"Nexus AI recreated '"<<window<<"': "<<count<<" objects. ";
  msg<<(li==layouts.end()?"INI window entry not found; fallback layout used.":"Window position and size restored from INI.");
- msg<<" C++ event logic is not executed.";report=msg.str();return true;
+ msg<<" Restored explicit positions for "<<exactCount<<" of "<<widgets.size()<<" widgets from SetCursorPos and explicit sizes from ImVec2 where present. C++ event logic is not executed.";report=msg.str();return true;
 }
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
