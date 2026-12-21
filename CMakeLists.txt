@@ -14,6 +14,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_subdirectory(Core)
 add_subdirectory(ObjectExplorer)
+add_subdirectory(Gizmo)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
