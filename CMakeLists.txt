@@ -20,6 +20,7 @@ add_subdirectory(Hierarchy)
 add_subdirectory(History)
 add_subdirectory(Input)
 add_subdirectory(Inspector)
+add_subdirectory(Selection)
 
 if(NEXUS_EDITOR_BUILD_TESTS)
     enable_testing()
