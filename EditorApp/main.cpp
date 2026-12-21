@@ -287,61 +287,11 @@ static bool ImportCppScript(ObjectRegistry& registry, Canvas& canvas, const char
     return true;
 }
 
-// .ui format: NEXUS_UI 1 followed by one quoted OBJECT record per line.
-static bool ImportUIFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) return false;
-    std::string header;
-    if (!std::getline(input, header) || header != "NEXUS_UI 1") return false;
-
-    struct ImportedObject {
-        std::string name;
-        int type = 0, shape = 0;
-        float x = 0, y = 0, w = 100, h = 50;
-        float r = 0.25f, g = 0.55f, b = 0.95f, a = 1, opacity = 1, radius = 0;
-        bool visible = true;
-    };
-    std::vector<ImportedObject> parsed;
-    std::string line;
-    while (std::getline(input, line)) {
-        if (line.empty()) continue;
-        std::istringstream row(line);
-        std::string tag;
-        ImportedObject item;
-        int visible = 1;
-        if (!(row >> tag) || tag != "OBJECT" ||
-            !(row >> std::quoted(item.name) >> item.type >> item.shape
-                  >> item.x >> item.y >> item.w >> item.h
-                  >> item.r >> item.g >> item.b >> item.a
-                  >> item.opacity >> item.radius >> visible)) return false;
-        if (item.type < 0 || item.type > 2 || item.shape < 0 || item.shape > 6) return false;
-        item.visible = visible != 0;
-        parsed.push_back(std::move(item));
-    }
-
-    for (const auto& item : parsed) {
-        const ObjectType type = item.type == 1 ? ObjectType::Button :
-                                item.type == 2 ? ObjectType::Custom : ObjectType::Shape;
-        ObjectId id = registry.create(item.name, type);
-        if (UIObject* object = registry.find(id)) {
-            object->shape = static_cast<ShapeType>(item.shape);
-            object->transform.position = {item.x, item.y};
-            object->transform.setSize({item.w, item.h});
-            object->fillColor = {item.r, item.g, item.b, item.a};
-            object->opacity = item.opacity;
-            object->cornerRadius = item.radius;
-            object->visible = item.visible;
-        }
-    }
-    canvas.selection().clear();
-    return true;
-}
-
 static bool ImportFile(ObjectRegistry& registry, Canvas& canvas) {
     char path[MAX_PATH]{};
     OPENFILENAMEA dialog{};
     dialog.lStructSize = sizeof(dialog);
-    dialog.lpstrFilter = "Supported files (*.cpp;*.ui)\0*.cpp;*.ui\0C++ source (*.cpp)\0*.cpp\0Nexus UI (*.ui)\0*.ui\0All files (*.*)\0*.*\0";
+    dialog.lpstrFilter = "C++ source (*.cpp)\0*.cpp\0All files (*.*)\0*.*\0";
     dialog.lpstrFile = path;
     dialog.nMaxFile = MAX_PATH;
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
@@ -354,7 +304,6 @@ static bool ImportFile(ObjectRegistry& registry, Canvas& canvas) {
     std::transform(extension.begin(), extension.end(), extension.begin(),
         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     if (extension == ".cpp") return ImportCppScript(registry, canvas, path);
-    if (extension == ".ui") return ImportUIFile(registry, canvas, path);
     return false;
 }
 
@@ -437,7 +386,7 @@ static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::SameLine();ImGui::TextUnformatted(aiIniPath[0]?aiIniPath:"No INI selected");
     if(ImGui::Button("Nexus AI: Recreate interface",ImVec2(230,0))){if(!aiCppPath[0]||!aiIniPath[0])gBuilderStatus="Select both .cpp and .ini files first.";else NexusAIRecreate(registry,canvas,aiCppPath,aiIniPath,gBuilderStatus);}
     ImGui::SameLine();ImGui::Text("Objects: %zu   Connections: %zu", registry.size(), gConnections.size());
-    if (ImGui::Button("Import UI / C++", ImVec2(160,0)))
+    if (ImGui::Button("Import C++ Script", ImVec2(160,0)))
         gBuilderStatus = ImportFile(registry, canvas) ? "File imported." : "Import cancelled or failed.";
     ImGui::SameLine();
     if (ImGui::Button("Export UI to .cpp", ImVec2(160,0)))
@@ -803,7 +752,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::SetNextWindowPos({0,0},ImGuiCond_Always);ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
         ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_MenuBar|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
         if(ImGui::BeginMenuBar()){
-            if(ImGui::BeginMenu("File")){if(ImGui::MenuItem("Import...")){gBuilderStatus=ImportFile(registry,canvas)?"File imported.":"Import cancelled or failed."; } if(ImGui::MenuItem("Import .ini...")){gBuilderStatus=ImportIniSettings()?"ImGui settings imported.":"INI import cancelled or failed."; } ImGui::Separator(); if(ImGui::MenuItem("Exit"))PostMessage(gWindow,WM_CLOSE,0,0);ImGui::EndMenu();}
+            if(ImGui::BeginMenu("File")){if(ImGui::MenuItem("Import C++ Script...")){gBuilderStatus=ImportFile(registry,canvas)?"File imported.":"Import cancelled or failed."; } if(ImGui::MenuItem("Import .ini...")){gBuilderStatus=ImportIniSettings()?"ImGui settings imported.":"INI import cancelled or failed."; } ImGui::Separator(); if(ImGui::MenuItem("Exit"))PostMessage(gWindow,WM_CLOSE,0,0);ImGui::EndMenu();}
             if(ImGui::BeginMenu("Edit")){if(ImGui::MenuItem("Deselect all"))canvas.selection().clear();ImGui::EndMenu();}
             ImGui::EndMenuBar();
         }
