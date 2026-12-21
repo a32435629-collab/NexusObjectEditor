@@ -353,15 +353,16 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
  const std::regex begin(R"re(ImGui::Begin\s*\(\s*"([^"]+)")re");
  if(std::regex_search(source,m,begin))window=m[1].str();
  auto li=layouts.find(window);NexusAIWindowLayout l=li==layouts.end()?NexusAIWindowLayout{}:li->second;
- struct W{std::string name;ObjectType type;float w,h;};std::vector<W> widgets;
+ struct W{std::string name;ObjectType type;float w,h;std::size_t sourceOrder;};std::vector<W> widgets;
  const std::pair<const char*,ObjectType> calls[]={{"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},{"InputText",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},{"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},{"ProgressBar",ObjectType::Shape}};
  for(const auto& c:calls){std::regex rx(std::string("ImGui::")+c.first+R"re(\s*\(([^;\n]*)\))re");
   for(std::sregex_iterator it(source.begin(),source.end(),rx),end;it!=end;++it){std::string label=NexusAIFirstLabel((*it)[1].str());if(label.empty())label=c.first;
    float w=c.second==ObjectType::Button?120.0f:220.0f,h=c.second==ObjectType::Button?34.0f:32.0f;
    if(std::string(c.first)=="ProgressBar"){w=260;h=14;}if(std::string(c.first)=="InputTextMultiline"){w=260;h=90;}
-   widgets.push_back({label,c.second,w,h});
+   widgets.push_back({label,c.second,w,h,static_cast<std::size_t>(it->position())});
   }
  }
+ std::stable_sort(widgets.begin(),widgets.end(),[](const W& a,const W& b){return a.sourceOrder<b.sourceOrder;});
  if(widgets.empty()){report="No supported ImGui widgets found in C++ source.";return false;}
  ObjectId root=registry.create(window,ObjectType::Container);
  if(UIObject* o=registry.find(root)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=12;o->transform.position={l.x,l.y};o->transform.setSize({l.w,l.h});o->fillColor={0.075f,0.085f,0.115f,0.96f};o->strokeColor={0.24f,0.29f,0.40f,1};o->strokeWidth=1;}
