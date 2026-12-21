@@ -16,6 +16,7 @@
 
 #include "Core/ObjectRegistry.h"
 #include "Canvas/Canvas.h"
+#include "Gizmo/Gizmo.h"
 #include "ImGuiDrawListContext.h"
 #include "Hierarchy/ParentSystem.h"
 
@@ -23,6 +24,38 @@
 #pragma comment(lib, "dxgi.lib")
 
 using namespace nexus::editor;
+
+static Gizmo gGizmo;
+static ObjectId gGizmoObject{};
+static bool gGizmoDragging = false;
+static bool gKeepAspect = false;
+static float gRotationSnapDegrees = 15.0f;
+
+static void DrawGizmoOverlay(ImDrawList* draw, const UIObject& object, const CanvasInput& input) {
+    const Rect world = object.bounds();
+    const Vec2 a = input.canvasToScreen(world.min), b = input.canvasToScreen(world.max);
+    const ImU32 outline = IM_COL32(70, 160, 255, 255);
+    draw->AddRect({a.x,a.y},{b.x,b.y},outline,0.0f,0,1.5f);
+    if (gGizmo.mode() == GizmoMode::Move) {
+        const Vec2 center = input.canvasToScreen(world.center());
+        draw->AddCircleFilled({center.x,center.y},5.0f,IM_COL32(255,190,65,255));
+        draw->AddLine({center.x-13,center.y},{center.x+13,center.y},IM_COL32(255,190,65,255),2.0f);
+        draw->AddLine({center.x,center.y-13},{center.x,center.y+13},IM_COL32(255,190,65,255),2.0f);
+        return;
+    }
+    const HandleSettings hs{8.0f/input.zoom(),28.0f/input.zoom(),5.0f/input.zoom()};
+    const GizmoHandle handles[] = {GizmoHandle::TopLeft,GizmoHandle::Top,GizmoHandle::TopRight,
+        GizmoHandle::Right,GizmoHandle::BottomRight,GizmoHandle::Bottom,GizmoHandle::BottomLeft,GizmoHandle::Left};
+    for (GizmoHandle h : handles) {
+        const Vec2 s = input.canvasToScreen(handlePosition(world,h,hs));
+        draw->AddRectFilled({s.x-4,s.y-4},{s.x+4,s.y+4},IM_COL32(245,248,255,255));
+        draw->AddRect({s.x-4,s.y-4},{s.x+4,s.y+4},outline);
+    }
+    const Vec2 top = input.canvasToScreen(handlePosition(world,GizmoHandle::Top,hs));
+    const Vec2 rot = input.canvasToScreen(handlePosition(world,GizmoHandle::Rotate,hs));
+    draw->AddLine({top.x,top.y},{rot.x,rot.y},IM_COL32(255,190,65,255),1.5f);
+    draw->AddCircleFilled({rot.x,rot.y},5.0f,IM_COL32(255,190,65,255));
+}
 
 static ID3D11Device* gDevice=nullptr;
 static ID3D11DeviceContext* gContext=nullptr;
@@ -134,7 +167,20 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
 }
 static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Canvas");
-    ImGui::TextDisabled("LMB: select / drag    Shift: add    Ctrl: toggle    MMB: pan    Wheel: zoom");
+    ImGui::TextDisabled("Tool:");
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Select",gGizmo.mode()==GizmoMode::Select))gGizmo.setMode(GizmoMode::Select);
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Move",gGizmo.mode()==GizmoMode::Move))gGizmo.setMode(GizmoMode::Move);
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Resize",gGizmo.mode()==GizmoMode::Resize))gGizmo.setMode(GizmoMode::Resize);
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Rotate",gGizmo.mode()==GizmoMode::Rotate))gGizmo.setMode(GizmoMode::Rotate);
+    ImGui::SameLine();
+    ImGui::Checkbox("Keep ratio",&gKeepAspect);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(65.0f);
+    ImGui::DragFloat("Snap",&gRotationSnapDegrees,0.5f,0.0f,90.0f,"%.1f");
     ImGui::SameLine();
     if(ImGui::SmallButton("Reset view"))canvas.input().resetView();
     ImVec2 origin=ImGui::GetCursorScreenPos();
@@ -153,15 +199,46 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     InputModifiers modifiers=InputModifiers::None;
     if(io.KeyShift)modifiers=modifiers|InputModifiers::Shift;
     if(io.KeyCtrl)modifiers=modifiers|InputModifiers::Control;
-    if(ImGui::IsItemHovered()){
-        if(ImGui::IsMouseClicked(ImGuiMouseButton_Left))canvas.pointerDown({p,{},PointerButton::Left,modifiers,0});
+    const bool hovered=ImGui::IsItemHovered();
+    const auto selected=canvas.selection().selected();
+    UIObject* selectedObject=selected.size()==1?registry.find(canvas.selection().primary()):nullptr;
+    if(selectedObject && gGizmo.mode()!=GizmoMode::Select)DrawGizmoOverlay(draw,*selectedObject,canvas.input());
+    if(hovered){
+        if(ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
+            bool started=false;
+            if(selectedObject && gGizmo.mode()!=GizmoMode::Select){
+                const Vec2 world=canvas.input().screenToCanvas(p);
+                const HandleSettings hs{9.0f/canvas.input().zoom(),28.0f/canvas.input().zoom(),6.0f/canvas.input().zoom()};
+                HandleHit hit{};
+                if(gGizmo.mode()==GizmoMode::Move){
+                    if(selectedObject->bounds().contains(world))hit={GizmoHandle::Move,selectedObject->bounds().center()};
+                }else if(gGizmo.mode()==GizmoMode::Rotate){
+                    const Vec2 rp=handlePosition(selectedObject->bounds(),GizmoHandle::Rotate,hs);
+                    const float radius=hs.size*0.5f+hs.hitPadding;
+                    if((world-rp).lengthSquared()<=radius*radius)hit={GizmoHandle::Rotate,rp};
+                }else{
+                    hit=hitTestHandles(selectedObject->bounds(),world,hs);
+                    if(hit.handle==GizmoHandle::Rotate)hit={};
+                }
+                if(hit && gGizmo.begin(*selectedObject,hit.handle,world)){
+                    started=true;gGizmoObject=selectedObject->id;gGizmoDragging=true;
+                }
+            }
+            if(!started)canvas.pointerDown({p,{},PointerButton::Left,modifiers,0});
+        }
         if(ImGui::IsMouseClicked(ImGuiMouseButton_Middle))canvas.pointerDown({p,{},PointerButton::Middle,modifiers,0});
         if(io.MouseWheel!=0.0f)canvas.pointerWheel(p,io.MouseWheel);
     }
-    // Continue active drags/pans even when the pointer leaves the canvas widget.
-    if(ImGui::IsMouseDown(ImGuiMouseButton_Left)||ImGui::IsMouseDown(ImGuiMouseButton_Middle))
-        canvas.pointerMove({p,{},PointerButton::None,modifiers,0});
-    if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))canvas.pointerUp({p,{},PointerButton::Left,modifiers,0});
+    if(ImGui::IsMouseDown(ImGuiMouseButton_Left)||ImGui::IsMouseDown(ImGuiMouseButton_Middle)){
+        if(gGizmoDragging){
+            if(UIObject* object=registry.find(gGizmoObject))
+                gGizmo.update(*object,canvas.input().screenToCanvas(p),gKeepAspect,gRotationSnapDegrees*0.0174532925f);
+        }else canvas.pointerMove({p,{},PointerButton::None,modifiers,0});
+    }
+    if(ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
+        if(gGizmoDragging){gGizmo.end();gGizmoDragging=false;gGizmoObject={};}
+        else canvas.pointerUp({p,{},PointerButton::Left,modifiers,0});
+    }
     if(ImGui::IsMouseReleased(ImGuiMouseButton_Middle))canvas.pointerUp({p,{},PointerButton::Middle,modifiers,0});
     ImGui::End();
 }
