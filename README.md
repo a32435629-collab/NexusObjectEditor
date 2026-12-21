@@ -34,3 +34,18 @@ The `Canvas` class is UI-framework independent. The host application supplies an
 Canvas coordinates are independent of screen coordinates. The viewport supports anchored zoom, middle-button panning, selection, shift-add, control-toggle, marquee selection, multi-object dragging and grid/object snapping. Snapping guides are rendered during a drag.
 
 The software framebuffer stores pixels as `0xAARRGGBB`. An ImGui host can implement `IRenderContext` using its draw list without introducing an ImGui dependency into the core library.
+
+## Desktop application (ImGui)
+
+The Windows desktop shell is optional and uses Dear ImGui with the Win32 + Direct3D 11 backends. The core editor remains independent from ImGui.
+
+Configure and build the application (requires network access on the first configure so CMake can fetch Dear ImGui):
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DNEXUS_EDITOR_BUILD_TESTS=ON -DNEXUS_EDITOR_BUILD_APP=ON
+cmake --build build --config Release
+```
+
+Run `build\\EditorApp\\Release\\NexusObjectEditorApp.exe`.
+
+The first desktop shell includes a hierarchy panel, a live canvas with selection, multi-selection, dragging, pan and zoom, and an inspector for transform and appearance properties. Dear ImGui is fetched only when `NEXUS_EDITOR_BUILD_APP=ON`.
