@@ -44,14 +44,25 @@ ObjectId ParentSystem::parentOf(ObjectId child) const noexcept {
 }
 
 std::vector<ObjectId> ParentSystem::childrenOf(ObjectId parent) const {
+    std::vector<ObjectId> result;
     const auto it = childrenByParent_.find(parent);
-    return it == childrenByParent_.end() ? std::vector<ObjectId>{} : it->second;
+    if (it == childrenByParent_.end() || !registry_.contains(parent)) {
+        return result;
+    }
+    result.reserve(it->second.size());
+    for (const ObjectId child : it->second) {
+        if (registry_.contains(child) && parentOf(child) == parent) {
+            result.push_back(child);
+        }
+    }
+    return result;
 }
 
 std::vector<ObjectId> ParentSystem::roots() const {
     std::vector<ObjectId> result;
     for (const ObjectId id : registry_.ids()) {
-        if (parentByChild_.find(id) == parentByChild_.end()) {
+        const ObjectId parent = parentOf(id);
+        if (!parent || !registry_.contains(parent)) {
             result.push_back(id);
         }
     }
