@@ -138,7 +138,7 @@ static void DrawAIGenerator() {
             char path[MAX_PATH] = "GeneratedMenu.cpp";
             OPENFILENAMEA dialog{};
             dialog.lStructSize = sizeof(dialog);
-            dialog.lpstrFilter = "C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0";
+            dialog.lpstrFilter = "C++ source (*.cpp)\0*.cpp\0All files (*.*)\0*.*\0";
             dialog.lpstrFile = path;
             dialog.nMaxFile = MAX_PATH;
             dialog.lpstrDefExt = "cpp";
