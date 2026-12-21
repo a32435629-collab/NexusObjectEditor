@@ -49,3 +49,15 @@ cmake --build build --config Release
 Run `build\\EditorApp\\Release\\NexusObjectEditorApp.exe`.
 
 The first desktop shell includes a hierarchy panel, a live canvas with selection, multi-selection, dragging, pan and zoom, and an inspector for transform and appearance properties. Dear ImGui is fetched only when `NEXUS_EDITOR_BUILD_APP=ON`.
+
+## Visual UI Builder
+
+The desktop editor includes a visual UI construction workflow:
+
+- Add button objects from the Hierarchy panel.
+- Select the **Connect** tool and click a source object followed by a target object to create a directed connection.
+- Connections are drawn on the canvas with arrowheads.
+- Right-click an object on the canvas to open its context menu. The menu exposes selection, duplication, deletion, position, size, visibility and lock controls.
+- Export the current scene to a C++ source file with **Export UI to .cpp**. The generated file contains Dear ImGui layout calls and a connection table.
+
+The former direct OpenAI API integration has been removed. The visual builder and deterministic C++ exporter are not presented as an AI model; a locally owned AI/model layer is a separate implementation task.
