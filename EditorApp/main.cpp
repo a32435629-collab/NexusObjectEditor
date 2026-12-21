@@ -147,9 +147,9 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
          << connections.size() << "> kUIConnections = {{\n";
     for (const auto& link : connections)
         file << "    {" << link.from.value() << "ull, " << link.to.value() << "ull},\n";
-    file << "}};\\n\\ninline bool IsUIConnected(unsigned long long from, unsigned long long to) {\\n"
-            "    for (const auto& edge : kUIConnections) if (edge.first == from && edge.second == to) return true;\\n"
-            "    return false;\\n}\\n\\nvoid DrawGeneratedUI()\\n{\\n    ImGui::Begin(\\"Generated UI\\");\\n";
+    file << "}};\n\ninline bool IsUIConnected(unsigned long long from, unsigned long long to) {\n"
+            "    for (const auto& edge : kUIConnections) if (edge.first == from && edge.second == to) return true;\n"
+            "    return false;\n}\n\nvoid DrawGeneratedUI()\n{\n    ImGui::Begin(\"Generated UI\");\n";
 
     for (const UIObject* object : registry.objects()) {
         if (!object || !object->visible) continue;
