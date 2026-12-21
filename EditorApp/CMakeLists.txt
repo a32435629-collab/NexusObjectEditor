@@ -18,7 +18,6 @@ if(WIN32 AND NEXUS_EDITOR_BUILD_APP)
         ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
         ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
         ImGuiDrawListContext.cpp
-        AICppGenerator.cpp
     )
     target_include_directories(NexusObjectEditorImGui PUBLIC
         ${PROJECT_SOURCE_DIR}
@@ -26,7 +25,7 @@ if(WIN32 AND NEXUS_EDITOR_BUILD_APP)
     )
     target_link_libraries(NexusObjectEditorImGui PUBLIC
         NexusObjectEditor::Canvas
-        d3d11 dxgi winhttp comdlg32
+        d3d11 dxgi comdlg32
     )
     target_compile_features(NexusObjectEditorImGui PUBLIC cxx_std_17)
 
