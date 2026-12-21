@@ -245,10 +245,11 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         const auto key=static_cast<unsigned long long>(object->id.value());
         ImGui::Separator(); ImGui::Text("Click action");
         const char* preview="None"; auto current=gButtonScripts.find(key);
-        if(current!=gButtonScripts.end()){auto it=gScripts.find(current->second);if(it!=gScripts.end()){for(const UIObject* s:registry.objects())if(s&&static_cast<unsigned long long>(s->id.value())==current->second)preview=s->name.c_str();}}
+        const unsigned long long currentId=current==gButtonScripts.end()?0:current->second;
+        if(currentId){for(const UIObject* s:registry.objects())if(s&&static_cast<unsigned long long>(s->id.value())==currentId)preview=s->name.c_str();}
         if(ImGui::BeginCombo("Script object",preview)){
-            if(ImGui::Selectable("None",current==gButtonScripts.end()))gButtonScripts.erase(key);
-            for(const UIObject* s:registry.objects())if(s&&s->type==ObjectType::Custom){const auto sid=static_cast<unsigned long long>(s->id.value());if(ImGui::Selectable(s->name.c_str(),current!=gButtonScripts.end()&&current->second==sid))gButtonScripts[key]=sid;}
+            if(ImGui::Selectable("None",currentId==0))gButtonScripts.erase(key);
+            for(const UIObject* s:registry.objects())if(s&&s->type==ObjectType::Custom){const auto sid=static_cast<unsigned long long>(s->id.value());if(ImGui::Selectable(s->name.c_str(),currentId==sid))gButtonScripts[key]=sid;}
             ImGui::EndCombo();
         }
     }
