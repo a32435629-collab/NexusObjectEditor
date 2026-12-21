@@ -1,6 +1,7 @@
 #include "Core/ObjectRegistry.h"
 #include "Canvas/Canvas.h"
 #include "Gizmo/Gizmo.h"
+#include "Inspector/Inspector.h"
 #include "Rendering/SoftwareRenderContext.h"
 #include "Hierarchy/ParentSystem.h"
 #include "Selection/SelectionSystem.h"
@@ -115,6 +116,20 @@ void gizmoTests(){
        "rotate gizmo updates rotation around pivot");
  rotate.end();
 }
+void roundedRectangleInspectorTests(){
+ ObjectRegistry registry;
+ const auto id=registry.create("Rounded");
+ UIObject* object=registry.find(id);
+ object->shape=ShapeType::RoundedRectangle;
+ object->transform.size={100,60};
+ Inspector inspector(registry);
+ inspector.setSelection(id);
+ check(inspector.shape().setCornerRadius(80.0f)==1&&near(object->cornerRadius,30.0f),
+       "shape inspector clamps rounded rectangle radius to half the shortest side");
+ const auto radius=inspector.shape().cornerRadius();
+ check(radius.hasValue&&!radius.mixed&&near(radius.value,30.0f),
+       "shape inspector reads rounded rectangle radius");
+}
 void hierarchyTests(){
  ObjectRegistry r; auto parent=r.create("Parent"); auto child=r.create("Child"); ParentSystem h(r);
  check(h.setParent(child,parent),"hierarchy assigns parent");
@@ -124,7 +139,7 @@ void hierarchyTests(){
 }
 }
 int main(){
- registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); renderingTests(); canvasTests(); gizmoTests(); hierarchyTests();
+ registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); renderingTests(); canvasTests(); gizmoTests(); roundedRectangleInspectorTests(); hierarchyTests();
  std::cout<<"\nTests: "<<passed<<" passed, "<<failed<<" failed\n";
  return failed==0?EXIT_SUCCESS:EXIT_FAILURE;
 }
