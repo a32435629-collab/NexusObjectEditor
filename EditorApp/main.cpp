@@ -47,6 +47,74 @@ struct ScriptAsset { std::string path; std::string functionName = "OnClick"; std
 static std::unordered_map<unsigned long long, ScriptAsset> gScripts;
 static std::unordered_map<unsigned long long, unsigned long long> gButtonScripts;
 static unsigned long long gEditingScript = 0;
+static bool gOpenScriptEditor = false;
+
+static void ApplyMaterial(UIObject& object, int material) {
+    switch (material) {
+    case 0: // Default
+        object.fillColor = {0.25f, 0.55f, 0.95f, 1.0f};
+        object.strokeColor = {0.08f, 0.08f, 0.08f, 1.0f};
+        object.strokeWidth = 0.0f; object.opacity = 1.0f; break;
+    case 1: // Midnight
+        object.fillColor = {0.055f, 0.075f, 0.12f, 1.0f};
+        object.strokeColor = {0.18f, 0.22f, 0.32f, 1.0f};
+        object.strokeWidth = 1.0f; object.opacity = 1.0f; break;
+    case 2: // Glass
+        object.fillColor = {0.16f, 0.20f, 0.29f, 0.76f};
+        object.strokeColor = {0.66f, 0.76f, 0.92f, 0.55f};
+        object.strokeWidth = 1.25f; object.opacity = 0.94f; break;
+    case 3: // Frost
+        object.fillColor = {0.72f, 0.82f, 0.94f, 0.88f};
+        object.strokeColor = {0.92f, 0.96f, 1.0f, 0.95f};
+        object.strokeWidth = 1.0f; object.opacity = 1.0f; break;
+    case 4: // Ocean
+        object.fillColor = {0.06f, 0.31f, 0.48f, 1.0f};
+        object.strokeColor = {0.22f, 0.72f, 0.92f, 1.0f};
+        object.strokeWidth = 1.0f; object.opacity = 1.0f; break;
+    case 5: // Violet
+        object.fillColor = {0.31f, 0.16f, 0.52f, 1.0f};
+        object.strokeColor = {0.72f, 0.48f, 0.96f, 1.0f};
+        object.strokeWidth = 1.0f; object.opacity = 1.0f; break;
+    case 6: // Rose
+        object.fillColor = {0.56f, 0.16f, 0.30f, 1.0f};
+        object.strokeColor = {0.98f, 0.48f, 0.66f, 1.0f};
+        object.strokeWidth = 1.0f; object.opacity = 1.0f; break;
+    case 7: // Outline
+        object.fillColor = {0.08f, 0.09f, 0.12f, 0.12f};
+        object.strokeColor = {0.68f, 0.76f, 0.90f, 1.0f};
+        object.strokeWidth = 2.0f; object.opacity = 1.0f; break;
+    default: break;
+    }
+}
+
+static void DrawMaterialMenu(UIObject& object) {
+    if (ImGui::BeginMenu("Material")) {
+        static const char* names[] = {"Default", "Midnight", "Glass", "Frost", "Ocean", "Violet", "Rose", "Outline"};
+        for (int i = 0; i < IM_ARRAYSIZE(names); ++i)
+            if (ImGui::MenuItem(names[i])) ApplyMaterial(object, i);
+        ImGui::EndMenu();
+    }
+}
+
+static void RemoveObjectReferences(ObjectId id) {
+    const auto key = static_cast<unsigned long long>(id.value());
+    gScripts.erase(key);
+    gButtonScripts.erase(key);
+    for (auto it = gButtonScripts.begin(); it != gButtonScripts.end();) {
+        if (it->second == key) it = gButtonScripts.erase(it); else ++it;
+    }
+    gConnections.erase(std::remove_if(gConnections.begin(), gConnections.end(),
+        [id](const UIConnection& link) { return link.from == id || link.to == id; }), gConnections.end());
+}
+
+static void OpenButtonScriptEditor(ObjectId id) {
+    const auto key = static_cast<unsigned long long>(id.value());
+    ScriptAsset& script = gScripts[key];
+    if (script.functionName.empty()) script.functionName = "OnClick";
+    gButtonScripts[key] = key;
+    gEditingScript = key;
+    gOpenScriptEditor = true;
+}
 
 static void DrawGizmoOverlay(ImDrawList* draw, const UIObject& object, const CanvasInput& input) {
     const Rect world = object.bounds();
@@ -267,6 +335,54 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
     }
     ImGui::End();
 }
+
+static void DrawButtonScriptEditor() {
+    if (gOpenScriptEditor) {
+        ImGui::OpenPopup("Button C++ Script");
+        gOpenScriptEditor = false;
+    }
+    bool open = true;
+    if (ImGui::BeginPopupModal("Button C++ Script", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ScriptAsset& script = gScripts[gEditingScript];
+        static unsigned long long loadedKey = 0;
+        static char source[32768]{};
+        static char path[512]{};
+        static char functionName[128]{};
+        if (loadedKey != gEditingScript) {
+            std::snprintf(source, sizeof(source), "%s", script.source.c_str());
+            std::snprintf(path, sizeof(path), "%s", script.path.c_str());
+            std::snprintf(functionName, sizeof(functionName), "%s", script.functionName.c_str());
+            loadedKey = gEditingScript;
+        }
+        ImGui::TextDisabled("This code runs when the button is clicked.");
+        if (ImGui::InputText("Function", functionName, sizeof(functionName))) script.functionName = functionName;
+        if (ImGui::InputText("Source path", path, sizeof(path))) script.path = path;
+        if (ImGui::InputTextMultiline("##button_cpp_source", source, sizeof(source), ImVec2(680, 380), ImGuiInputTextFlags_AllowTabInput))
+            script.source = source;
+        if (ImGui::Button("Save", ImVec2(100, 0))) {
+            script.source = source;
+            if (!script.path.empty()) { std::ofstream out(script.path, std::ios::binary); if (out) out << script.source; }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Save As .cpp", ImVec2(130, 0))) {
+            char savePath[MAX_PATH] = "ButtonScript.cpp";
+            OPENFILENAMEA dialog{}; dialog.lStructSize = sizeof(dialog);
+            dialog.lpstrFilter = "C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0";
+            dialog.lpstrFile = savePath; dialog.nMaxFile = MAX_PATH; dialog.lpstrDefExt = "cpp";
+            dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+            if (GetSaveFileNameA(&dialog)) {
+                script.source = source; script.path = savePath;
+                std::ofstream out(savePath, std::ios::binary); if (out) out << script.source;
+                std::snprintf(path, sizeof(path), "%s", savePath);
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Close", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (!open) gOpenScriptEditor = false;
+}
+
 static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Hierarchy");
     if(ImGui::Button("+ Button")){
@@ -305,13 +421,27 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
         ImGui::PushID(static_cast<int>(id.value()&0x7fffffff));
         bool active=canvas.selection().isSelected(id);
         if(ImGui::Selectable(object->name.c_str(),active))canvas.selection().select(id);
+        if (ImGui::BeginPopupContextItem("HierarchyObjectContext")) {
+            if (ImGui::MenuItem("Select")) canvas.selection().select(id);
+            if (object->type == ObjectType::Button && ImGui::MenuItem("Edit C++ Script")) OpenButtonScriptEditor(id);
+            DrawMaterialMenu(*object);
+            if (ImGui::MenuItem("Duplicate")) {
+                UIObject copy = *object; copy.id = {}; copy.name += " Copy";
+                copy.transform.position.x += 24.0f; copy.transform.position.y += 24.0f;
+                canvas.selection().select(registry.insert(std::move(copy)));
+            }
+            if (ImGui::MenuItem("Delete")) {
+                RemoveObjectReferences(id); registry.erase(id); canvas.selection().clear();
+            }
+            ImGui::EndPopup();
+        }
         ImGui::SameLine();
         ImGui::TextDisabled("#%llu",static_cast<unsigned long long>(id.value()));
         ImGui::PopID();
     }
     if(ImGui::Button("Delete selected")&&!canvas.selection().selected().empty()){
         const auto ids=canvas.selection().selected();
-        for(ObjectId id:ids)registry.erase(id);
+        for(ObjectId id:ids){RemoveObjectReferences(id);registry.erase(id);}
         canvas.selection().clear();
     }
     ImGui::End();
@@ -390,11 +520,13 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
         if(object){
             ImGui::Text("%s",object->name.c_str());ImGui::Separator();
             if(ImGui::MenuItem("Select"))canvas.selection().select(object->id);
+            if (object->type == ObjectType::Button && ImGui::MenuItem("Edit C++ Script")) OpenButtonScriptEditor(object->id);
+            DrawMaterialMenu(*object);
             if(ImGui::MenuItem("Duplicate")){
                 UIObject copy=*object;copy.id={};copy.name+=" Copy";copy.transform.position.x+=24;copy.transform.position.y+=24;
                 canvas.selection().select(registry.insert(std::move(copy)));
             }
-            if(ImGui::MenuItem("Delete")){registry.erase(object->id);canvas.selection().clear();gContextObject={};}
+            if(ImGui::MenuItem("Delete")){RemoveObjectReferences(object->id);registry.erase(object->id);canvas.selection().clear();gContextObject={};}
             ImGui::Separator();
             float size[2]={object->transform.size.x,object->transform.size.y};
             if(ImGui::DragFloat2("Size",size,0.5f,1,100000))object->transform.setSize({std::max(1.0f,size[0]),std::max(1.0f,size[1])});
@@ -502,6 +634,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::Separator();
         ImGui::BeginChild("WorkspacePanels",ImVec2(0,0),false);
         ImGui::BeginChild("LeftPanel",ImVec2(245,0),true);DrawHierarchy(registry,canvas);ImGui::EndChild();
+        DrawButtonScriptEditor();
         ImGui::SameLine();
         ImGui::BeginChild("CenterPanel",ImVec2(0,0),false);DrawCanvas(registry,canvas);ImGui::EndChild();
         ImGui::SameLine();
