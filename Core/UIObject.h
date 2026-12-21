@@ -1,3 +1,40 @@
 #pragma once
 
-// TODO: Define the UIObject model.
+#include "ObjectId.h"
+#include "ObjectTypes.h"
+#include "Transform.h"
+
+#include <string>
+#include <utility>
+
+namespace nexus::editor {
+
+struct UIObject {
+    ObjectId id{};
+    std::string name{"Object"};
+
+    ObjectType type{ObjectType::Shape};
+    ShapeType shape{ShapeType::Rectangle};
+    Transform transform{};
+
+    Color fillColor{0.25f, 0.55f, 0.95f, 1.0f};
+    Color strokeColor{0.08f, 0.08f, 0.08f, 1.0f};
+    float strokeWidth{0.0f};
+    float opacity{1.0f};
+    float cornerRadius{0.0f};
+
+    int zIndex{0};
+    bool visible{true};
+    bool locked{false};
+    bool enabled{true};
+
+    UIObject() = default;
+    explicit UIObject(std::string objectName) : name(std::move(objectName)) {}
+
+    [[nodiscard]] Rect bounds() const noexcept { return transform.bounds(); }
+    [[nodiscard]] bool isSelectable() const noexcept {
+        return visible && enabled && !locked;
+    }
+};
+
+} // namespace nexus::editor
