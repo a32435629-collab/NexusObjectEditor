@@ -356,33 +356,19 @@ static bool ImportFile(ObjectRegistry& registry, Canvas& canvas) {
     return false;
 }
 
-static bool ExportUIFile(const ObjectRegistry& registry) {
-    char path[MAX_PATH] = "Interface.ui";
+static bool ImportIniSettings() {
+    char path[MAX_PATH]{};
     OPENFILENAMEA dialog{};
     dialog.lStructSize = sizeof(dialog);
-    dialog.lpstrFilter = "Nexus UI (*.ui)\0*.ui\0All files (*.*)\0*.*\0";
+    dialog.lpstrFilter = "INI settings (*.ini)\0*.ini\0All files (*.*)\0*.*\0";
     dialog.lpstrFile = path;
     dialog.nMaxFile = MAX_PATH;
-    dialog.lpstrDefExt = "ui";
-    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
-    if (!GetSaveFileNameA(&dialog)) return false;
-    std::ofstream out(path, std::ios::binary);
-    if (!out) return false;
-    out << "NEXUS_UI 1\n";
-    for (const UIObject* object : registry.objects()) {
-        if (!object) continue;
-        const int type = object->type == ObjectType::Button ? 1 :
-                         object->type == ObjectType::Custom ? 2 : 0;
-        out << "OBJECT " << std::quoted(object->name) << ' ' << type << ' '
-            << static_cast<int>(object->shape) << ' '
-            << object->transform.position.x << ' ' << object->transform.position.y << ' '
-            << object->transform.size.x << ' ' << object->transform.size.y << ' '
-            << object->fillColor.r << ' ' << object->fillColor.g << ' '
-            << object->fillColor.b << ' ' << object->fillColor.a << ' '
-            << object->opacity << ' ' << object->cornerRadius << ' '
-            << (object->visible ? 1 : 0) << '\n';
-    }
-    return static_cast<bool>(out);
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (!GetOpenFileNameA(&dialog)) return false;
+
+    // Dear ImGui INI files store workspace window positions, sizes and docking state.
+    ImGui::LoadIniSettingsFromDisk(path);
+    return true;
 }
 
 static void DrawUIBuilder(const ObjectRegistry& registry) {
@@ -752,7 +738,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::SetNextWindowPos({0,0},ImGuiCond_Always);ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
         ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_MenuBar|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
         if(ImGui::BeginMenuBar()){
-            if(ImGui::BeginMenu("File")){if(ImGui::MenuItem("Import...")){gBuilderStatus=ImportFile(registry,canvas)?"File imported.":"Import cancelled or failed."; } if(ImGui::MenuItem("Export UI...")){gBuilderStatus=ExportUIFile(registry)?"UI file exported.":"Export cancelled or failed."; } ImGui::Separator(); if(ImGui::MenuItem("Exit"))PostMessage(gWindow,WM_CLOSE,0,0);ImGui::EndMenu();}
+            if(ImGui::BeginMenu("File")){if(ImGui::MenuItem("Import...")){gBuilderStatus=ImportFile(registry,canvas)?"File imported.":"Import cancelled or failed."; } if(ImGui::MenuItem("Import .ini...")){gBuilderStatus=ImportIniSettings()?"ImGui settings imported.":"INI import cancelled or failed."; } ImGui::Separator(); if(ImGui::MenuItem("Exit"))PostMessage(gWindow,WM_CLOSE,0,0);ImGui::EndMenu();}
             if(ImGui::BeginMenu("Edit")){if(ImGui::MenuItem("Deselect all"))canvas.selection().clear();ImGui::EndMenu();}
             ImGui::EndMenuBar();
         }
