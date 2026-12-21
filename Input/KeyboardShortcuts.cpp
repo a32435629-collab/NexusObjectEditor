@@ -1,3 +1,3 @@
 #include "KeyboardShortcuts.h"
-
-// TODO: Implement.
+#include <utility>
+namespace nexus::editor{bool KeyboardShortcuts::bind(std::string a,Shortcut s,Callback c){if(a.empty()||!c||s.key==0)return false;bindings_.insert_or_assign(std::move(a),Binding{s,std::move(c)});return true;}bool KeyboardShortcuts::unbind(const std::string&a){return bindings_.erase(a)!=0;}bool KeyboardShortcuts::trigger(Shortcut s)const{for(const auto&e:bindings_)if(e.second.shortcut==s){e.second.callback();return true;}return false;}bool KeyboardShortcuts::triggerAction(const std::string&a)const{auto i=bindings_.find(a);if(i==bindings_.end())return false;i->second.callback();return true;}bool KeyboardShortcuts::contains(const std::string&a)const{return bindings_.find(a)!=bindings_.end();}void KeyboardShortcuts::clear()noexcept{bindings_.clear();}}
