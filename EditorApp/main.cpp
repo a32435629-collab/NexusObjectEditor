@@ -7,6 +7,7 @@
 #include <tchar.h>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <string>
 #include <fstream>
@@ -311,14 +312,14 @@ static bool ImportUIFile(ObjectRegistry& registry, Canvas& canvas, const char* p
                   >> item.x >> item.y >> item.w >> item.h
                   >> item.r >> item.g >> item.b >> item.a
                   >> item.opacity >> item.radius >> visible)) return false;
-        if (item.type < 0 || item.type > 2 || item.shape < 0 || item.shape > 2) return false;
+        if (item.type < 0 || item.type > 2 || item.shape < 0 || item.shape > 6) return false;
         item.visible = visible != 0;
         parsed.push_back(std::move(item));
     }
 
     for (const auto& item : parsed) {
         const ObjectType type = item.type == 1 ? ObjectType::Button :
-                                item.type == 2 ? ObjectType::Custom : ObjectType::Rectangle;
+                                item.type == 2 ? ObjectType::Custom : ObjectType::Shape;
         ObjectId id = registry.create(item.name, type);
         if (UIObject* object = registry.find(id)) {
             object->shape = static_cast<ShapeType>(item.shape);
