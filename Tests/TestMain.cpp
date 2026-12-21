@@ -71,6 +71,10 @@ void renderingTests(){
  context.popClip();
  check(context.pixel(9,9)==0xFF00FF00u&&context.pixel(20,20)==0xFF000000u,
        "software backend clips drawing");
+ SoftwareRenderContext rounded(40,40,{0,0,0,1});
+ rounded.fillRoundedRect({5,5,20,20},8.0f,{1,0,0,1});
+ check(rounded.pixel(5,5)==0xFF000000u&&rounded.pixel(15,15)==0xFFFF0000u,
+       "software backend rasterizes rounded rectangle corners");
 }
 void canvasTests(){
  ObjectRegistry registry;
