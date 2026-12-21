@@ -3,7 +3,7 @@
 #include <cmath>
 namespace nexus::editor {
 bool HitTesting::containsPoint(const UIObject& o,Vec2 p)noexcept{
- if(!o.visible||!o.enabled||(!o.isSelectable()&&o.locked))return false;
+ if(!o.visible||!o.enabled)return false;
  const auto& t=o.transform;
  const Vec2 pivot=t.pivotPosition();
  const float c=std::cos(-t.rotation),s=std::sin(-t.rotation);
