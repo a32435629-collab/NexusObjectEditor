@@ -11,8 +11,9 @@ std::vector<ObjectId> ObjectExplorer::visibleObjects() const {
     std::vector<ObjectId> result;
     result.reserve(registry_.size());
 
-    for (const auto& [id, object] : registry_.objects()) {
-        if (object.visible) {
+    for (const ObjectId id : registry_.ids()) {
+        const UIObject* object = registry_.find(id);
+        if (object != nullptr && object->visible) {
             result.push_back(id);
         }
     }
