@@ -5,6 +5,8 @@ target_link_libraries(NexusObjectEditorTests PRIVATE
     NexusObjectEditor::Selection
     NexusObjectEditor::Snap
     NexusObjectEditor::Hierarchy
+    NexusObjectEditor::Canvas
+    NexusObjectEditor::Rendering
 )
 if(MSVC)
     target_compile_options(NexusObjectEditorTests PRIVATE /W4 /permissive-)
