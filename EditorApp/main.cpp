@@ -494,9 +494,17 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
             const auto first=args.find("ImVec2");
             const auto second=first==std::string::npos?std::string::npos:args.find("ImVec2",first+6);
             if(second!=std::string::npos){
-                float ax=0,ay=0,bx=0,by=0;std::size_t e=0;
-                if(NexusAIFindVec2(args.substr(first),ax,ay)&&NexusAIFindVec2(args.substr(second),bx,by)){w.w=std::max(1.0f,bx-ax);w.h=std::max(1.0f,by-ay);}
+                float ax=0,ay=0,bx=0,by=0;
+                if(NexusAIFindVec2(args.substr(first),ax,ay)&&NexusAIFindVec2(args.substr(second),bx,by)){
+                    w.w=std::max(1.0f,bx-ax);w.h=std::max(1.0f,by-ay);
+                }
             }
+            // Common draw-list form: ImVec2(p.x + WIDTH, p.y + HEIGHT).
+            const std::regex widthExpr(R"(p\\.x\\s*\\+\\s*([-+]?[0-9]+(?:\\.[0-9]*)?))");
+            const std::regex heightExpr(R"(p\\.y\\s*\\+\\s*([-+]?[0-9]+(?:\\.[0-9]*)?))");
+            std::smatch dimension;
+            if(std::regex_search(args,dimension,widthExpr))w.w=std::max(1.0f,std::stof(dimension[1].str()));
+            if(std::regex_search(args,dimension,heightExpr))w.h=std::max(1.0f,std::stof(dimension[1].str()));
             NexusAIParseColor(args,w.fill);
             const auto rounding=args.find(',',args.find("IM_COL32"));
             if(rounding!=std::string::npos){float radius=0;std::size_t e=0;if(NexusAIFloat(args,rounding+1,radius,e))w.radius=std::max(0.0f,radius);}
@@ -544,14 +552,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::Begin("UI Builder / C++ Script");
-    ImGui::TextDisabled("Recreate an ImGui interface from C++ source and INI layout.");
+    ImGui::TextDisabled("C++ is the UI source. INI is optional and only applies to an exact matching window title.");
     static char aiCppPath[MAX_PATH]{}, aiIniPath[MAX_PATH]{};
     auto choose=[](char* path,const char* filter,const char* title){OPENFILENAMEA d{};d.lStructSize=sizeof(d);d.lpstrFilter=filter;d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrTitle=title;d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;return GetOpenFileNameA(&d)!=FALSE;};
     if(ImGui::Button("Select .cpp source")&&choose(aiCppPath,"C++ source (*.cpp)\0*.cpp\0All files (*.*)\0*.*\0","Select C++ source"))gBuilderStatus="C++ source selected.";
     ImGui::SameLine();ImGui::TextUnformatted(aiCppPath[0]?aiCppPath:"No C++ source selected");
     if(ImGui::Button("Select .ini layout")&&choose(aiIniPath,"ImGui INI (*.ini)\0*.ini\0All files (*.*)\0*.*\0","Select INI layout"))gBuilderStatus="INI layout selected.";
     ImGui::SameLine();ImGui::TextUnformatted(aiIniPath[0]?aiIniPath:"No INI selected");
-    if(ImGui::Button("Nexus AI: Recreate interface",ImVec2(230,0))){if(!aiCppPath[0]||!aiIniPath[0])gBuilderStatus="Select both .cpp and .ini files first.";else NexusAIRecreate(registry,canvas,aiCppPath,aiIniPath,gBuilderStatus);}
+    if(ImGui::Button("Nexus AI: Recreate interface",ImVec2(230,0))){if(!aiCppPath[0])gBuilderStatus="Select a .cpp source file first. INI is optional.";else NexusAIRecreate(registry,canvas,aiCppPath,aiIniPath,gBuilderStatus);}
     ImGui::SameLine();ImGui::Text("Objects: %zu   Connections: %zu", registry.size(), gConnections.size());
     if (ImGui::Button("Import C++ Script", ImVec2(160,0)))
         gBuilderStatus = ImportFile(registry, canvas) ? "File imported." : "Import cancelled or failed.";
