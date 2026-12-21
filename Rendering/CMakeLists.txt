@@ -2,6 +2,7 @@ add_library(NexusObjectEditorRendering STATIC
     ObjectRenderer.cpp
     ShapeRenderer.cpp
     SelectionRenderer.cpp
+    SoftwareRenderContext.cpp
 )
 add_library(NexusObjectEditor::Rendering ALIAS NexusObjectEditorRendering)
 target_include_directories(NexusObjectEditorRendering PUBLIC ${PROJECT_SOURCE_DIR})
