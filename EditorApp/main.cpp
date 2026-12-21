@@ -367,8 +367,9 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::BeginChild("CenterPanel",ImVec2(0,0),false);DrawCanvas(registry,canvas);ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("RightPanel",ImVec2(285,0),true);DrawInspector(registry,canvas);ImGui::EndChild();
+        ImGui::EndChild();
         DrawAIGenerator();
-        ImGui::EndChild();ImGui::End();
+        ImGui::End();
         ImGui::Render();
         const float clear[4]={0.055f,0.060f,0.070f,1.0f};
         gContext->OMSetRenderTargets(1,&gTarget,nullptr);gContext->ClearRenderTargetView(gTarget,clear);
