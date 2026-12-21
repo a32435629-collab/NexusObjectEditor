@@ -1,5 +1,6 @@
 #include "Core/ObjectRegistry.h"
 #include "Canvas/Canvas.h"
+#include "Gizmo/Gizmo.h"
 #include "Rendering/SoftwareRenderContext.h"
 #include "Hierarchy/ParentSystem.h"
 #include "Selection/SelectionSystem.h"
@@ -88,6 +89,28 @@ void canvasTests(){
  check(near(registry.find(id)->transform.position.x,30)&&near(registry.find(id)->transform.position.y,30),
        "canvas drag moves selected object");
 }
+void gizmoTests(){
+ UIObject object("Gizmo target");
+ object.transform.position={10,10};object.transform.size={20,20};
+ Gizmo move;move.setMode(GizmoMode::Move);
+ check(move.begin(object,GizmoHandle::Move,{20,20}),"move gizmo begins on selected object");
+ check(move.update(object,{30,35})&&near(object.transform.position.x,20)&&near(object.transform.position.y,25),
+       "move gizmo translates object from drag delta");
+ move.end();
+ Gizmo resize;resize.setMode(GizmoMode::Resize);
+ check(resize.begin(object,GizmoHandle::TopLeft,{10,10}),"resize gizmo begins from corner handle");
+ check(resize.update(object,{5,5})&&near(object.transform.position.x,15)&&near(object.transform.position.y,20),
+       "resize gizmo updates object geometry");
+ resize.cancel(object);
+ check(near(object.transform.position.x,20)&&near(object.transform.position.y,25),
+       "resize gizmo cancel restores initial transform");
+ Gizmo rotate;rotate.setMode(GizmoMode::Rotate);
+ const Vec2 center=object.transform.pivotPosition();
+ check(rotate.begin(object,GizmoHandle::Rotate,{center.x+10,center.y}),"rotate gizmo begins");
+ check(rotate.update(object,{center.x,center.y+10})&&near(object.transform.rotation,1.5707963f),
+       "rotate gizmo updates rotation around pivot");
+ rotate.end();
+}
 void hierarchyTests(){
  ObjectRegistry r; auto parent=r.create("Parent"); auto child=r.create("Child"); ParentSystem h(r);
  check(h.setParent(child,parent),"hierarchy assigns parent");
@@ -97,7 +120,7 @@ void hierarchyTests(){
 }
 }
 int main(){
- registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); renderingTests(); canvasTests(); hierarchyTests();
+ registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); renderingTests(); canvasTests(); gizmoTests(); hierarchyTests();
  std::cout<<"\nTests: "<<passed<<" passed, "<<failed<<" failed\n";
  return failed==0?EXIT_SUCCESS:EXIT_FAILURE;
 }
