@@ -433,6 +433,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     std::vector<NexusAIWidget> widgets;
     float cursorX=0,cursorY=0;
     bool cursorKnown=false;
+    float flowX=18.0f,flowY=48.0f,rowHeight=0.0f;
     const std::pair<const char*,ObjectType> widgetCalls[]={
         {"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"ArrowButton",ObjectType::Button},
         {"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},
@@ -482,7 +483,9 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
         NexusAIWidget w;w.type=type;w.order=tokenStart;
         w.name=NexusAIStringArg(args);if(w.name.empty())w.name=token;
-        w.x=cursorX;w.y=cursorY;w.explicitPosition=cursorKnown;
+        w.explicitPosition=cursorKnown;
+        w.x=cursorKnown?cursorX:flowX;
+        w.y=cursorKnown?cursorY:flowY;
         w.w=type==ObjectType::Button?120.0f:220.0f;w.h=type==ObjectType::Button?34.0f:32.0f;
         if(token=="ProgressBar"){w.w=260;w.h=14;}
         if(token=="InputTextMultiline"){w.w=260;w.h=90;}
@@ -500,8 +503,8 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
                 }
             }
             // Common draw-list form: ImVec2(p.x + WIDTH, p.y + HEIGHT).
-            const std::regex widthExpr(R"(p\\.x\\s*\\+\\s*([-+]?[0-9]+(?:\\.[0-9]*)?))");
-            const std::regex heightExpr(R"(p\\.y\\s*\\+\\s*([-+]?[0-9]+(?:\\.[0-9]*)?))");
+            const std::regex widthExpr(R"(p\.x\s*\+\s*([-+]?[0-9]+(?:\.[0-9]*)?))");
+            const std::regex heightExpr(R"(p\.y\s*\+\s*([-+]?[0-9]+(?:\.[0-9]*)?))");
             std::smatch dimension;
             if(std::regex_search(args,dimension,widthExpr))w.w=std::max(1.0f,std::stof(dimension[1].str()));
             if(std::regex_search(args,dimension,heightExpr))w.h=std::max(1.0f,std::stof(dimension[1].str()));
@@ -509,7 +512,12 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
             const auto rounding=args.find(',',args.find("IM_COL32"));
             if(rounding!=std::string::npos){float radius=0;std::size_t e=0;if(NexusAIFloat(args,rounding+1,radius,e))w.radius=std::max(0.0f,radius);}
         } else if(token=="Dummy") {w.name="Spacer";w.fill={0,0,0,0};}
+        if(!cursorKnown){
+            if(flowX+w.w>900.0f){flowX=18.0f;flowY+=rowHeight+8.0f;rowHeight=0.0f;}
+            w.x=flowX;w.y=flowY;flowX+=w.w+8.0f;rowHeight=std::max(rowHeight,w.h);
+        }
         widgets.push_back(std::move(w));
+        cursorKnown=false;
         pos=close;
     }
 
