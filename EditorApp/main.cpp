@@ -323,69 +323,223 @@ static bool ImportIniSettings() {
 }
 
 
-struct NexusAIWindowLayout { float x=40,y=40,w=520,h=420; };
-static std::string NexusAITrim(std::string v) {
- auto a=v.find_first_not_of(" \\t\\r\\n"); if(a==std::string::npos)return {};
- auto b=v.find_last_not_of(" \\t\\r\\n"); return v.substr(a,b-a+1);
+struct NexusAIWindowLayout { float x=0.0f,y=0.0f,w=960.0f,h=640.0f; bool hasPosition=false,hasSize=false; };
+
+static std::string NexusAITrim(const std::string& value) {
+    const auto first=value.find_first_not_of(" \t\r\n");
+    if(first==std::string::npos)return {};
+    const auto last=value.find_last_not_of(" \t\r\n");
+    return value.substr(first,last-first+1);
 }
 static bool NexusAIReadIni(const char* path,std::map<std::string,NexusAIWindowLayout>& out) {
- std::ifstream in(path); if(!in)return false; std::string line,name; NexusAIWindowLayout l; bool active=false;
- auto save=[&](){if(active&&!name.empty())out[name]=l;};
- while(std::getline(in,line)){line=NexusAITrim(line);
-  if(line.rfind("[Window][",0)==0&&line.back()==']'){save();name=line.substr(9,line.size()-10);l={};active=true;continue;}
-  if(!active)continue; float a,b;
-  if(std::sscanf(line.c_str(),"Pos=%f,%f",&a,&b)==2){l.x=a;l.y=b;}
-  else if(std::sscanf(line.c_str(),"Size=%f,%f",&a,&b)==2){l.w=std::max(80.0f,a);l.h=std::max(60.0f,b);}
- } save();return true;
+    std::ifstream in(path);
+    if(!in)return false;
+    std::string line,name;
+    NexusAIWindowLayout layout;
+    bool active=false;
+    auto save=[&](){if(active&&!name.empty())out[name]=layout;};
+    while(std::getline(in,line)){
+        line=NexusAITrim(line);
+        if(line.rfind("[Window][",0)==0&&line.size()>10&&line.back()==']'){
+            save(); name=line.substr(9,line.size()-10); layout={}; active=true; continue;
+        }
+        if(!active)continue;
+        float a=0,b=0;
+        if(std::sscanf(line.c_str(),"Pos=%f,%f",&a,&b)==2){layout.x=a;layout.y=b;layout.hasPosition=true;}
+        else if(std::sscanf(line.c_str(),"Size=%f,%f",&a,&b)==2){layout.w=std::max(80.0f,a);layout.h=std::max(60.0f,b);layout.hasSize=true;}
+    }
+    save(); return true;
 }
-static std::string NexusAIFirstLabel(const std::string& a) {
- bool q=false,e=false;std::string v;
- for(char c:a){if(!q){if(c=='"'){q=true;continue;}if(c==','||c==')')break;}
- else if(e){v+=c;e=false;}else if(c=='\\')e=true;else if(c=='"')break;else v+=c;}
- const auto hidden=v.find("##");if(hidden!=std::string::npos)v.erase(hidden);
- return NexusAITrim(v);
+static std::string NexusAIStringArg(const std::string& args) {
+    const auto q=args.find('"'); if(q==std::string::npos)return {};
+    std::string out; bool escape=false;
+    for(std::size_t i=q+1;i<args.size();++i){
+        const char c=args[i];
+        if(escape){out+=c;escape=false;}
+        else if(c=='\\')escape=true;
+        else if(c=='"')break;
+        else out+=c;
+    }
+    const auto hidden=out.find("##");if(hidden!=std::string::npos)out.erase(hidden);
+    return NexusAITrim(out);
 }
+static bool NexusAIFloat(const std::string& text,std::size_t from,float& value,std::size_t& end) {
+    std::size_t i=from;
+    while(i<text.size()&&std::isspace(static_cast<unsigned char>(text[i])))++i;
+    const std::size_t begin=i;
+    if(i<text.size()&&(text[i]=='+'||text[i]=='-'))++i;
+    bool digit=false;
+    while(i<text.size()&&(std::isdigit(static_cast<unsigned char>(text[i]))||text[i]=='.')){digit|=std::isdigit(static_cast<unsigned char>(text[i]))!=0;++i;}
+    if(!digit)return false;
+    if(i<text.size()&&(text[i]=='e'||text[i]=='E')){
+        ++i;if(i<text.size()&&(text[i]=='+'||text[i]=='-'))++i;
+        while(i<text.size()&&std::isdigit(static_cast<unsigned char>(text[i])))++i;
+    }
+    try{value=std::stof(text.substr(begin,i-begin));}catch(...){return false;}
+    end=i;return std::isfinite(value);
+}
+static bool NexusAIFindVec2(const std::string& args,float& x,float& y) {
+    const auto p=args.find("ImVec2");if(p==std::string::npos)return false;
+    const auto open=args.find('(',p);if(open==std::string::npos)return false;
+    std::size_t e=0;
+    if(!NexusAIFloat(args,open+1,x,e))return false;
+    const auto comma=args.find(',',e);if(comma==std::string::npos)return false;
+    return NexusAIFloat(args,comma+1,y,e);
+}
+static bool NexusAIParseColor(const std::string& args,Color& color) {
+    const auto p=args.find("IM_COL32");if(p==std::string::npos)return false;
+    const auto open=args.find('(',p),close=args.find(')',open);if(open==std::string::npos||close==std::string::npos)return false;
+    int c[4]={0,0,0,255};std::string values=args.substr(open+1,close-open-1);std::replace(values.begin(),values.end(),',',' ');
+    std::istringstream stream(values);for(int i=0;i<4;++i)if(!(stream>>c[i]))return false;
+    for(int i=0;i<4;++i)c[i]=std::clamp(c[i],0,255);
+    color={c[0]/255.0f,c[1]/255.0f,c[2]/255.0f,c[3]/255.0f};return true;
+}
+struct NexusAIWidget {
+    std::string name;
+    ObjectType type=ObjectType::Shape;
+    ShapeType shape=ShapeType::Rectangle;
+    float x=0,y=0,w=120,h=32,radius=0;
+    Color fill{0.13f,0.15f,0.20f,1};
+    std::size_t order=0;
+    bool explicitPosition=false;
+};
 static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* cpp,const char* ini,std::string& report) {
- std::ifstream file(cpp,std::ios::binary);if(!file){report="Cannot open C++ source.";return false;}
- std::ostringstream data;data<<file.rdbuf();const std::string source=data.str();
- std::map<std::string,NexusAIWindowLayout> layouts;if(!NexusAIReadIni(ini,layouts)){report="Cannot open INI file.";return false;}
- std::string window="Imported Interface";std::smatch m;
- const std::regex begin(R"re(ImGui::Begin\s*\(\s*"([^"]+)")re");
- if(std::regex_search(source,m,begin))window=m[1].str();
- auto li=layouts.find(window);NexusAIWindowLayout l=li==layouts.end()?NexusAIWindowLayout{}:li->second;
- struct W{std::string name;ObjectType type;float x,y,w,h;std::size_t sourceOrder;bool hasPosition;};std::vector<W> widgets;
- const std::pair<const char*,ObjectType> calls[]={{"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},{"InputText",ObjectType::Shape},{"InputTextWithHint",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},{"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},{"ProgressBar",ObjectType::Shape},{"ColorEdit3",ObjectType::Shape},{"ColorEdit4",ObjectType::Shape},{"Dummy",ObjectType::Shape}};
- const std::regex cursorRx(R"re(ImGui::SetCursorPos\s*\(\s*ImVec2\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+))re");
- const std::regex sizeRx(R"re(ImVec2\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\))re");
- for(const auto& c:calls){std::regex rx(std::string("ImGui::")+c.first+R"re(\s*\(([^;\n]*)\))re");
-  for(std::sregex_iterator it(source.begin(),source.end(),rx),end;it!=end;++it){
-   const std::size_t at=static_cast<std::size_t>(it->position());const std::string args=(*it)[1].str();
-   std::string label=NexusAIFirstLabel(args);if(label.empty())label=c.first;
-   float w=c.second==ObjectType::Button?120.0f:220.0f,h=c.second==ObjectType::Button?34.0f:32.0f;
-   if(std::string(c.first)=="ProgressBar"){w=260;h=14;}if(std::string(c.first)=="InputTextMultiline"){w=260;h=90;}
-   std::smatch sm;if(std::regex_search(args,sm,sizeRx)){float sw=std::stof(sm[1].str()),sh=std::stof(sm[2].str());if(sw>0)w=sw;if(sh>0)h=sh;}
-   float px=0,py=0;bool positioned=false;const std::string prefix=source.substr(0,at);
-   for(std::sregex_iterator ci(prefix.begin(),prefix.end(),cursorRx),ce;ci!=ce;++ci){px=std::stof((*ci)[1].str());py=std::stof((*ci)[2].str());positioned=true;}
-   widgets.push_back({label,c.second,px,py,w,h,at,positioned});
-  }
- }
- std::stable_sort(widgets.begin(),widgets.end(),[](const W& a,const W& b){return a.sourceOrder<b.sourceOrder;});
- if(widgets.empty()){report="No supported ImGui widgets found in C++ source.";return false;}
- ObjectId root=registry.create(window,ObjectType::Container);
- if(UIObject* o=registry.find(root)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=12;o->transform.position={l.x,l.y};o->transform.setSize({l.w,l.h});o->fillColor={0.075f,0.085f,0.115f,0.96f};o->strokeColor={0.24f,0.29f,0.40f,1};o->strokeWidth=1;}
- float flowX=24,flowY=52,rowHeight=0;float contentBottom=l.y+l.h;int count=1,exactCount=0;
- for(const auto& w:widgets){
-  float x=0,y=0;
-  if(w.hasPosition){x=l.x+w.x;y=l.y+w.y;++exactCount;}
-  else{if(flowX+w.w>l.w-20){flowX=24;flowY+=rowHeight+10;rowHeight=0;}x=l.x+flowX;y=l.y+flowY;flowX+=w.w+12;rowHeight=std::max(rowHeight,w.h);}
-  contentBottom=std::max(contentBottom,y+w.h+18.0f);\n  ObjectId id=registry.create(w.name,w.type);
-  if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6;o->transform.position={x,y};o->transform.setSize({w.w,w.h});o->fillColor=w.type==ObjectType::Button?Color{0.20f,0.38f,0.68f,1}:Color{0.13f,0.15f,0.20f,1};o->strokeColor={0.30f,0.36f,0.46f,1};o->strokeWidth=1;}
-  ++count;
- }
- if(UIObject* o=registry.find(root))o->transform.size.y=std::max(o->transform.size.y,contentBottom-l.y);
- canvas.selection().select(root);std::ostringstream msg;msg<<"Nexus AI recreated '"<<window<<"': "<<count<<" objects. ";
- msg<<(li==layouts.end()?"INI window entry not found; fallback layout used.":"Window position and size restored from INI.");
- msg<<" Restored explicit positions for "<<exactCount<<" of "<<widgets.size()<<" widgets from SetCursorPos and explicit sizes from ImVec2 where present. C++ event logic is not executed.";report=msg.str();return true;
+    std::ifstream input(cpp,std::ios::binary);
+    if(!input){report="Cannot open C++ source.";return false;}
+    std::ostringstream buffer;buffer<<input.rdbuf();const std::string source=buffer.str();
+    if(source.empty()){report="C++ source is empty.";return false;}
+
+    std::string windowName="Imported Interface";
+    const auto beginAt=source.find("ImGui::Begin");
+    if(beginAt!=std::string::npos){
+        const auto open=source.find('(',beginAt),quote=source.find('"',open);
+        if(open!=std::string::npos&&quote!=std::string::npos){
+            const auto close=source.find('"',quote+1);
+            if(close!=std::string::npos)windowName=source.substr(quote+1,close-quote-1);
+        }
+    }
+
+    // INI is only consulted for an exact match to the source window title.
+    NexusAIWindowLayout windowLayout;
+    bool iniMatched=false;
+    if(ini&&*ini){
+        std::map<std::string,NexusAIWindowLayout> layouts;
+        if(NexusAIReadIni(ini,layouts)){
+            const auto found=layouts.find(windowName);
+            if(found!=layouts.end()){windowLayout=found->second;iniMatched=true;}
+        }
+    }
+
+    std::vector<NexusAIWidget> widgets;
+    float cursorX=0,cursorY=0;
+    bool cursorKnown=false;
+    const std::pair<const char*,ObjectType> widgetCalls[]={
+        {"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"ArrowButton",ObjectType::Button},
+        {"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},
+        {"InputText",ObjectType::Shape},{"InputTextWithHint",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},
+        {"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"SliderAngle",ObjectType::Shape},
+        {"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},
+        {"ProgressBar",ObjectType::Shape},{"ColorEdit3",ObjectType::Shape},{"ColorEdit4",ObjectType::Shape},
+        {"Dummy",ObjectType::Shape},{"AddRectFilled",ObjectType::Shape}
+    };
+
+    // Scan calls in source order, respecting balanced parentheses and quoted strings.
+    for(std::size_t pos=0;pos<source.size();){
+        if(source.compare(pos,2,"//")==0){const auto e=source.find('\n',pos);pos=e==std::string::npos?source.size():e+1;continue;}
+        if(source.compare(pos,2,"/*")==0){const auto e=source.find("*/",pos+2);pos=e==std::string::npos?source.size():e+2;continue;}
+        if(source[pos]=='"'||source[pos]=='\''){
+            const char quote=source[pos++];bool esc=false;
+            while(pos<source.size()){const char c=source[pos++];if(esc)esc=false;else if(c=='\\')esc=true;else if(c==quote)break;}
+            continue;
+        }
+        if(!std::isalpha(static_cast<unsigned char>(source[pos]))&&source[pos]!='_'){++pos;continue;}
+        const std::size_t tokenStart=pos++;
+        while(pos<source.size()&&(std::isalnum(static_cast<unsigned char>(source[pos]))||source[pos]=='_'))++pos;
+        const std::string token=source.substr(tokenStart,pos-tokenStart);
+        std::size_t open=pos;while(open<source.size()&&std::isspace(static_cast<unsigned char>(source[open])))++open;
+        if(open>=source.size()||source[open]!='(')continue;
+        const bool qualified=(tokenStart>=7&&source.substr(tokenStart-7,7)=="ImGui::");
+        if(!qualified&&token!="AddRectFilled")continue;
+        std::size_t close=open+1;int depth=1;char quote=0;bool esc=false;
+        for(;close<source.size()&&depth>0;++close){
+            const char c=source[close];
+            if(quote){if(esc)esc=false;else if(c=='\\')esc=true;else if(c==quote)quote=0;continue;}
+            if(c=='"'||c=='\''){quote=c;continue;}
+            if(c=='(')++depth;else if(c==')')--depth;
+        }
+        if(depth!=0)break;
+        const std::string args=source.substr(open+1,close-open-2);
+        if(token=="SetCursorPos"){
+            float x=0,y=0;if(NexusAIFindVec2(args,x,y)){cursorX=x;cursorY=y;cursorKnown=true;}
+            pos=close;continue;
+        }
+        if(token=="SetNextWindowSize"||token=="SetNextWindowPos"){pos=close;continue;}
+        ObjectType type=ObjectType::Shape;bool supported=false;
+        for(const auto& call:widgetCalls)if(token==call.first){type=call.second;supported=true;break;}
+        if(!supported){pos=close;continue;}
+        // Dummy immediately after AddRectFilled only advances layout; don't duplicate the panel.
+        if(token=="Dummy"&&!widgets.empty()&&widgets.back().order+1<tokenStart&&source.substr(widgets.back().order,tokenStart-widgets.back().order).find("AddRectFilled")!=std::string::npos){pos=close;continue;}
+
+        NexusAIWidget w;w.type=type;w.order=tokenStart;
+        w.name=NexusAIStringArg(args);if(w.name.empty())w.name=token;
+        w.x=cursorX;w.y=cursorY;w.explicitPosition=cursorKnown;
+        w.w=type==ObjectType::Button?120.0f:220.0f;w.h=type==ObjectType::Button?34.0f:32.0f;
+        if(token=="ProgressBar"){w.w=260;w.h=14;}
+        if(token=="InputTextMultiline"){w.w=260;w.h=90;}
+        float sw=0,sh=0;if(NexusAIFindVec2(args,sw,sh)){if(sw>0)w.w=sw;if(sh>0)w.h=sh;}
+        if(token=="AddRectFilled"){
+            w.name="Panel";w.shape=ShapeType::RoundedRectangle;w.type=ObjectType::Container;
+            float x2=0,y2=0;std::size_t end=0;
+            // First ImVec2 is draw-list start; second is end. Its difference is the rectangle size.
+            const auto first=args.find("ImVec2");
+            const auto second=first==std::string::npos?std::string::npos:args.find("ImVec2",first+6);
+            if(second!=std::string::npos){
+                float ax=0,ay=0,bx=0,by=0;std::size_t e=0;
+                if(NexusAIFindVec2(args.substr(first),ax,ay)&&NexusAIFindVec2(args.substr(second),bx,by)){w.w=std::max(1.0f,bx-ax);w.h=std::max(1.0f,by-ay);}
+            }
+            NexusAIParseColor(args,w.fill);
+            const auto rounding=args.find(',',args.find("IM_COL32"));
+            if(rounding!=std::string::npos){float radius=0;std::size_t e=0;if(NexusAIFloat(args,rounding+1,radius,e))w.radius=std::max(0.0f,radius);}
+        } else if(token=="Dummy") {w.name="Spacer";w.fill={0,0,0,0};}
+        widgets.push_back(std::move(w));
+        pos=close;
+    }
+
+    if(widgets.empty()){report="No supported ImGui drawing or widget calls found. No objects were created.";return false;}
+
+    float maxRight=0,maxBottom=0;
+    for(const auto& w:widgets){maxRight=std::max(maxRight,w.x+w.w);maxBottom=std::max(maxBottom,w.y+w.h);}
+    if(!windowLayout.hasSize){windowLayout.w=std::max(320.0f,maxRight+48.0f);windowLayout.h=std::max(180.0f,maxBottom+72.0f);}
+    if(!windowLayout.hasPosition){windowLayout.x=0;windowLayout.y=0;}
+
+    // Import transaction: all parsed widgets are prepared before mutating the registry.
+    ObjectId root=registry.create(windowName,ObjectType::Container);
+    if(UIObject* object=registry.find(root)){
+        object->shape=ShapeType::RoundedRectangle;object->cornerRadius=0;
+        object->transform.position={windowLayout.x,windowLayout.y};
+        object->transform.setSize({windowLayout.w,windowLayout.h});
+        object->fillColor={0.075f,0.085f,0.115f,0.96f};object->strokeColor={0.24f,0.29f,0.40f,1};object->strokeWidth=1;
+    }
+    int exact=0;
+    for(const auto& w:widgets){
+        ObjectId id=registry.create(w.name,w.type);
+        if(UIObject* object=registry.find(id)){
+            object->shape=w.shape;
+            object->cornerRadius=w.radius;
+            object->transform.position={windowLayout.x+w.x,windowLayout.y+w.y};
+            object->transform.setSize({w.w,w.h});
+            object->fillColor=w.fill;
+            object->strokeColor={0.30f,0.36f,0.46f,1};object->strokeWidth=w.type==ObjectType::Button?1.0f:0.0f;
+            if(w.explicitPosition)++exact;
+        }
+    }
+    canvas.selection().select(root);
+    std::ostringstream message;
+    message<<"Recreated '"<<windowName<<"': "<<widgets.size()<<" source elements + 1 root. ";
+    message<<"Exact cursor positions: "<<exact<<"/"<<widgets.size()<<". ";
+    message<<(iniMatched?"Matching INI window geometry applied.":"INI ignored for UI geometry (no exact window-title match or no INI).");
+    message<<" Unsupported dynamic layout, custom widgets and runtime logic are reported as limitations, not fabricated.";
+    report=message.str();return true;
 }
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
