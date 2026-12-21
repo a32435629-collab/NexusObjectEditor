@@ -17,6 +17,8 @@
 #include <commdlg.h>
 #include <vector>
 #include <unordered_map>
+#include <regex>
+#include <map>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -371,10 +373,70 @@ static bool ImportIniSettings() {
     return true;
 }
 
+
+struct NexusAIWindowLayout { float x=40,y=40,w=520,h=420; };
+static std::string NexusAITrim(std::string v) {
+ auto a=v.find_first_not_of(" \\t\\r\\n"); if(a==std::string::npos)return {};
+ auto b=v.find_last_not_of(" \\t\\r\\n"); return v.substr(a,b-a+1);
+}
+static bool NexusAIReadIni(const char* path,std::map<std::string,NexusAIWindowLayout>& out) {
+ std::ifstream in(path); if(!in)return false; std::string line,name; NexusAIWindowLayout l; bool active=false;
+ auto save=[&](){if(active&&!name.empty())out[name]=l;};
+ while(std::getline(in,line)){line=NexusAITrim(line);
+  if(line.rfind("[Window][",0)==0&&line.back()==']'){save();name=line.substr(9,line.size()-10);l={};active=true;continue;}
+  if(!active)continue; float a,b;
+  if(std::sscanf(line.c_str(),"Pos=%f,%f",&a,&b)==2){l.x=a;l.y=b;}
+  else if(std::sscanf(line.c_str(),"Size=%f,%f",&a,&b)==2){l.w=std::max(80.0f,a);l.h=std::max(60.0f,b);}
+ } save();return true;
+}
+static std::string NexusAIFirstLabel(const std::string& a) {
+ bool q=false,e=false;std::string v;
+ for(char c:a){if(!q){if(c=='"'){q=true;continue;}if(c==','||c==')')break;}
+ else if(e){v+=c;e=false;}else if(c=='\\')e=true;else if(c=='"')break;else v+=c;}
+ return v;
+}
+static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* cpp,const char* ini,std::string& report) {
+ std::ifstream file(cpp,std::ios::binary);if(!file){report="Cannot open C++ source.";return false;}
+ std::ostringstream data;data<<file.rdbuf();const std::string source=data.str();
+ std::map<std::string,NexusAIWindowLayout> layouts;if(!NexusAIReadIni(ini,layouts)){report="Cannot open INI file.";return false;}
+ std::string window="Imported Interface";std::smatch m;
+ const std::regex begin(R"(ImGui::Begin\\s*\\(\\s*"([^"]+)")");
+ if(std::regex_search(source,m,begin))window=m[1].str();
+ auto li=layouts.find(window);NexusAIWindowLayout l=li==layouts.end()?NexusAIWindowLayout{}:li->second;
+ struct W{std::string name;ObjectType type;float w,h;};std::vector<W> widgets;
+ const std::pair<const char*,ObjectType> calls[]={{"Button",ObjectType::Button},{"SmallButton",ObjectType::Button},{"Checkbox",ObjectType::Button},{"RadioButton",ObjectType::Button},{"Selectable",ObjectType::Button},{"InputText",ObjectType::Shape},{"InputTextMultiline",ObjectType::Shape},{"SliderFloat",ObjectType::Shape},{"SliderInt",ObjectType::Shape},{"DragFloat",ObjectType::Shape},{"DragInt",ObjectType::Shape},{"Combo",ObjectType::Shape},{"ProgressBar",ObjectType::Shape}};
+ for(const auto& c:calls){std::regex rx(std::string("ImGui::")+c.first+R"(\\s*\\(([^;\\n]*)\\))");
+  for(std::sregex_iterator it(source.begin(),source.end(),rx),end;it!=end;++it){std::string label=NexusAIFirstLabel((*it)[1].str());if(label.empty())label=c.first;
+   float w=c.second==ObjectType::Button?120.0f:220.0f,h=c.second==ObjectType::Button?34.0f:32.0f;
+   if(std::string(c.first)=="ProgressBar"){w=260;h=14;}if(std::string(c.first)=="InputTextMultiline"){w=260;h=90;}
+   widgets.push_back({label,c.second,w,h});
+  }
+ }
+ if(widgets.empty()){report="No supported ImGui widgets found in C++ source.";return false;}
+ ObjectId root=registry.create(window,ObjectType::Container);
+ if(UIObject* o=registry.find(root)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=12;o->transform.position={l.x,l.y};o->transform.setSize({l.w,l.h});o->fillColor={0.075f,0.085f,0.115f,0.96f};o->strokeColor={0.24f,0.29f,0.40f,1};o->strokeWidth=1;}
+ float x=l.x+24,y=l.y+52;int count=1;
+ for(const auto& w:widgets){if(x+w.w>l.x+l.w-20){x=l.x+24;y+=46;}
+  ObjectId id=registry.create(w.name,w.type);if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6;o->transform.position={x,y};o->transform.setSize({w.w,w.h});o->fillColor=w.type==ObjectType::Button?Color{0.20f,0.38f,0.68f,1}:Color{0.13f,0.15f,0.20f,1};o->strokeColor={0.30f,0.36f,0.46f,1};o->strokeWidth=1;}
+  x+=w.w+12;if(w.type==ObjectType::Shape){x=l.x+24;y+=w.h+10;}++count;
+ }
+ if(UIObject* o=registry.find(root))o->transform.size.y=std::max(o->transform.size.y,y-l.y+70);
+ canvas.selection().select(root);std::ostringstream msg;msg<<"Nexus AI recreated '"<<window<<"': "<<count<<" objects. ";
+ msg<<(li==layouts.end()?"INI window entry not found; fallback layout used.":"Window position and size restored from INI.");
+ msg<<" C++ event logic is not executed.";report=msg.str();return true;
+}
+
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::Begin("UI Builder / C++ Script");
-    ImGui::TextDisabled("Import existing UI or compose elements and export C++.");
-    ImGui::Text("Objects: %zu   Connections: %zu", registry.size(), gConnections.size());
+    ImGui::TextDisabled("Recreate an ImGui interface from C++ source and INI layout.");
+    static char aiCppPath[MAX_PATH]{}, aiIniPath[MAX_PATH]{};
+    auto choose=[](char* path,const char* filter,const char* title){OPENFILENAMEA d{};d.lStructSize=sizeof(d);d.lpstrFilter=filter;d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrTitle=title;d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;return GetOpenFileNameA(&d)!=FALSE;};
+    if(ImGui::Button("Select .cpp source")&&choose(aiCppPath,"C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0","Select C++ source"))gBuilderStatus="C++ source selected.";
+    ImGui::SameLine();ImGui::TextUnformatted(aiCppPath[0]?aiCppPath:"No C++ source selected");
+    if(ImGui::Button("Select .ini layout")&&choose(aiIniPath,"ImGui INI (*.ini)\\0*.ini\\0All files (*.*)\\0*.*\\0","Select INI layout"))gBuilderStatus="INI layout selected.";
+    ImGui::SameLine();ImGui::TextUnformatted(aiIniPath[0]?aiIniPath:"No INI selected");
+    if(ImGui::Button("Nexus AI: Recreate interface",ImVec2(230,0))){if(!aiCppPath[0]||!aiIniPath[0])gBuilderStatus="Select both .cpp and .ini files first.";else NexusAIRecreate(registry,canvas,aiCppPath,aiIniPath,gBuilderStatus);}
+    ImGui::SameLine();ImGui::Text("Objects: %zu   Connections: %zu", registry.size(), gConnections.size());
     if (ImGui::Button("Import UI / C++", ImVec2(160,0)))
         gBuilderStatus = ImportFile(registry, canvas) ? "File imported." : "Import cancelled or failed.";
     ImGui::SameLine();
