@@ -4,6 +4,7 @@
 #include <tchar.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 #include "imgui.h"
@@ -152,12 +153,13 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     if(ImGui::IsItemHovered()){
         if(ImGui::IsMouseClicked(ImGuiMouseButton_Left))canvas.pointerDown({p,{},PointerButton::Left,modifiers,0});
         if(ImGui::IsMouseClicked(ImGuiMouseButton_Middle))canvas.pointerDown({p,{},PointerButton::Middle,modifiers,0});
-        if(ImGui::IsMouseDown(ImGuiMouseButton_Left)||ImGui::IsMouseDown(ImGuiMouseButton_Middle))
-            canvas.pointerMove({p,{},PointerButton::None,modifiers,0});
-        if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))canvas.pointerUp({p,{},PointerButton::Left,modifiers,0});
-        if(ImGui::IsMouseReleased(ImGuiMouseButton_Middle))canvas.pointerUp({p,{},PointerButton::Middle,modifiers,0});
         if(io.MouseWheel!=0.0f)canvas.pointerWheel(p,io.MouseWheel);
     }
+    // Continue active drags/pans even when the pointer leaves the canvas widget.
+    if(ImGui::IsMouseDown(ImGuiMouseButton_Left)||ImGui::IsMouseDown(ImGuiMouseButton_Middle))
+        canvas.pointerMove({p,{},PointerButton::None,modifiers,0});
+    if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))canvas.pointerUp({p,{},PointerButton::Left,modifiers,0});
+    if(ImGui::IsMouseReleased(ImGuiMouseButton_Middle))canvas.pointerUp({p,{},PointerButton::Middle,modifiers,0});
     ImGui::End();
 }
 
@@ -184,7 +186,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         if(!running)break;
         ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();
         ImGui::SetNextWindowPos({0,0},ImGuiCond_Always);ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
-        ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_MenuBar|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
         if(ImGui::BeginMenuBar()){
             if(ImGui::BeginMenu("File")){if(ImGui::MenuItem("Exit"))PostMessage(gWindow,WM_CLOSE,0,0);ImGui::EndMenu();}
             if(ImGui::BeginMenu("Edit")){if(ImGui::MenuItem("Deselect all"))canvas.selection().clear();ImGui::EndMenu();}
