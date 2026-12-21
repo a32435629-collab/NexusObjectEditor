@@ -1,4 +1,6 @@
 #include "Core/ObjectRegistry.h"
+#include "Canvas/Canvas.h"
+#include "Rendering/SoftwareRenderContext.h"
 #include "Hierarchy/ParentSystem.h"
 #include "Selection/SelectionSystem.h"
 #include "Snap/SnapSystem.h"
@@ -57,6 +59,35 @@ void selectionTests(){
  s.marquee().begin({-5,-5}); s.marquee().update({40,40}); s.commitMarquee();
  check(s.isSelected(a),"marquee selects objects in rectangle");
 }
+
+void renderingTests(){
+ SoftwareRenderContext context(32,32,{0,0,0,1});
+ context.fillRect({4,4,12,10},{1,0,0,1});
+ check(context.pixel(6,6)==0xFFFF0000u,"software backend rasterizes filled rectangles");
+ check(context.pixel(1,1)==0xFF000000u,"software backend preserves untouched pixels");
+ context.pushClip({{8,8},{16,16}});
+ context.fillRect({0,0,32,32},{0,1,0,1});
+ context.popClip();
+ check(context.pixel(9,9)==0xFF00FF00u&&context.pixel(20,20)==0xFF000000u,
+       "software backend clips drawing");
+}
+void canvasTests(){
+ ObjectRegistry registry;
+ const auto id=registry.create("Canvas object");
+ UIObject* object=registry.find(id);
+ object->transform.position={20,20};object->transform.size={30,30};
+ Canvas canvas(registry);canvas.setBounds({0,0,100,100});
+ SoftwareRenderContext context(100,100,{0,0,0,1});
+ canvas.render(context);
+ check(context.pixel(25,25)!=context.pixel(5,5),"canvas renders registered objects over its background");
+ PointerEvent down;down.position={25,25};down.button=PointerButton::Left;
+ PointerEvent move;move.position={35,35};move.button=PointerButton::Left;
+ PointerEvent up=move;
+ check(canvas.pointerDown(down)&&canvas.selection().isSelected(id),"canvas selects objects from pointer input");
+ check(canvas.pointerMove(move)&&canvas.pointerUp(up),"canvas completes pointer drag interaction");
+ check(near(registry.find(id)->transform.position.x,30)&&near(registry.find(id)->transform.position.y,30),
+       "canvas drag moves selected object");
+}
 void hierarchyTests(){
  ObjectRegistry r; auto parent=r.create("Parent"); auto child=r.create("Child"); ParentSystem h(r);
  check(h.setParent(child,parent),"hierarchy assigns parent");
@@ -66,7 +97,7 @@ void hierarchyTests(){
 }
 }
 int main(){
- registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); hierarchyTests();
+ registryTests(); gridTests(); objectSnapTests(); snapSystemTests(); selectionTests(); renderingTests(); canvasTests(); hierarchyTests();
  std::cout<<"\nTests: "<<passed<<" passed, "<<failed<<" failed\n";
  return failed==0?EXIT_SUCCESS:EXIT_FAILURE;
 }
