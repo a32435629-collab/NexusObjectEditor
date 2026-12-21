@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(NexusObjectEditor
     VERSION 0.1.0
-    DESCRIPTION "C++ UI object editor built with Dear ImGui"
+    DESCRIPTION "C++17 interactive UI object editor core"
     LANGUAGES CXX
 )
 
