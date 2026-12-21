@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <fstream>
+#include <commdlg.h>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -18,6 +20,7 @@
 #include "Canvas/Canvas.h"
 #include "Gizmo/Gizmo.h"
 #include "ImGuiDrawListContext.h"
+#include "AICppGenerator.h"
 #include "Hierarchy/ParentSystem.h"
 
 #pragma comment(lib, "d3d11.lib")
@@ -30,6 +33,13 @@ static ObjectId gGizmoObject{};
 static bool gGizmoDragging = false;
 static bool gKeepAspect = false;
 static float gRotationSnapDegrees = 15.0f;
+static bool gRadiusDragging = false;
+static ObjectId gRadiusObject{};
+static char gAiApiKey[512]{};
+static char gAiModel[128] = "gpt-4.1-mini";
+static char gAiPrompt[4096] = "Create a polished dark translucent settings menu with tabs, toggles, sliders and a keybind selector. Use Dear ImGui.";
+static std::string gAiCode;
+static std::string gAiStatus;
 
 static void DrawGizmoOverlay(ImDrawList* draw, const UIObject& object, const CanvasInput& input) {
     const Rect world = object.bounds();
@@ -105,6 +115,49 @@ static LRESULT WINAPI WndProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam){
     return DefWindowProc(hwnd,msg,wParam,lParam);
 }
 
+static void DrawAIGenerator() {
+    ImGui::Begin("AI C++ Generator");
+    ImGui::TextDisabled("Generate source code for a C++ menu");
+    ImGui::InputText("API key", gAiApiKey, sizeof(gAiApiKey), ImGuiInputTextFlags_Password);
+    ImGui::InputText("Model", gAiModel, sizeof(gAiModel));
+    ImGui::InputTextMultiline("Menu description", gAiPrompt, sizeof(gAiPrompt),
+        ImVec2(-1.0f, 105.0f), ImGuiInputTextFlags_AllowTabInput);
+    if (ImGui::Button("Generate C++", ImVec2(130.0f, 0.0f))) {
+        gAiStatus = "Generating...";
+        std::string code, error;
+        if (AICppGenerator::generate(gAiApiKey, gAiModel, gAiPrompt, code, error)) {
+            gAiCode = std::move(code);
+            gAiStatus = "Generation complete.";
+        } else gAiStatus = error;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save .cpp", ImVec2(100.0f, 0.0f))) {
+        if (gAiCode.empty()) gAiStatus = "Generate code before saving.";
+        else {
+            char path[MAX_PATH] = "GeneratedMenu.cpp";
+            OPENFILENAMEA dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.lpstrFilter = "C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0";
+            dialog.lpstrFile = path;
+            dialog.nMaxFile = MAX_PATH;
+            dialog.lpstrDefExt = "cpp";
+            dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+            if (GetSaveFileNameA(&dialog)) {
+                std::ofstream file(path, std::ios::binary);
+                if (file) { file.write(gAiCode.data(), static_cast<std::streamsize>(gAiCode.size())); gAiStatus = "Saved: " + std::string(path); }
+                else gAiStatus = "Could not write the selected file.";
+            }
+        }
+    }
+    if (!gAiStatus.empty()) ImGui::TextWrapped("%s", gAiStatus.c_str());
+    ImGui::Separator();
+    ImGui::Text("Generated source");
+    ImGui::InputTextMultiline("##generated_cpp", gAiCode.empty() ? const_cast<char*>("") : &gAiCode[0],
+        gAiCode.size() + 1, ImVec2(-1.0f, 190.0f), ImGuiInputTextFlags_ReadOnly);
+    ImGui::TextDisabled("API key is kept in memory only and is not written to project files.");
+    ImGui::End();
+}
+
 static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Inspector");
     const auto selected=canvas.selection().selected();
@@ -129,7 +182,11 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         float color[4]={object->fillColor.r,object->fillColor.g,object->fillColor.b,object->fillColor.a};
         if(ImGui::ColorEdit4("Fill",color))object->fillColor={color[0],color[1],color[2],color[3]};
         ImGui::DragFloat("Opacity",&object->opacity,0.01f,0.0f,1.0f);
-        ImGui::DragFloat("Corner radius",&object->cornerRadius,0.5f,0.0f,1000.0f);
+        if (object->shape == ShapeType::RoundedRectangle) {
+            const float maxRadius = std::max(0.0f, std::min(object->bounds().width(), object->bounds().height()) * 0.5f);
+            ImGui::DragFloat("Corner radius", &object->cornerRadius, 0.5f, 0.0f, maxRadius, "%.1f");
+            object->cornerRadius = std::clamp(object->cornerRadius, 0.0f, maxRadius);
+        }
         ImGui::Checkbox("Visible",&object->visible);
         ImGui::Checkbox("Locked",&object->locked);
     }
@@ -137,6 +194,12 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
 }
 static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Hierarchy");
+    if(ImGui::Button("+ Rounded Rect")){
+        ObjectId id=registry.create("Rounded Rectangle");
+        if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=18.0f;o->transform.position={90.0f,90.0f};o->transform.size={180.0f,110.0f};}
+        canvas.selection().select(id);
+    }
+    ImGui::SameLine();
     if(ImGui::Button("+ Rectangle")){
         ObjectId id=registry.create("Rectangle");
         if(UIObject* o=registry.find(id)){o->transform.position={80.0f,80.0f};o->transform.size={140.0f,90.0f};}
@@ -203,10 +266,26 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     const auto selected=canvas.selection().selected();
     UIObject* selectedObject=selected.size()==1?registry.find(canvas.selection().primary()):nullptr;
     if(selectedObject && gGizmo.mode()!=GizmoMode::Select)DrawGizmoOverlay(draw,*selectedObject,canvas.input());
+    if (selectedObject && selectedObject->shape == ShapeType::RoundedRectangle) {
+        const Rect b = selectedObject->bounds();
+        const Vec2 handle = canvas.input().canvasToScreen({b.min.x + selectedObject->cornerRadius, b.min.y + selectedObject->cornerRadius});
+        draw->AddCircleFilled({handle.x, handle.y}, 6.0f, IM_COL32(255, 190, 65, 255));
+        draw->AddCircle({handle.x, handle.y}, 9.0f, IM_COL32(255, 255, 255, 230), 0, 1.5f);
+    }
     if(hovered){
         if(ImGui::IsMouseClicked(ImGuiMouseButton_Left)){
             bool started=false;
-            if(selectedObject && gGizmo.mode()!=GizmoMode::Select){
+            if(selectedObject && selectedObject->shape == ShapeType::RoundedRectangle) {
+                const Rect b = selectedObject->bounds();
+                const Vec2 hp = canvas.input().canvasToScreen({b.min.x + selectedObject->cornerRadius, b.min.y + selectedObject->cornerRadius});
+                const float dx = p.x - hp.x, dy = p.y - hp.y;
+                if (dx*dx + dy*dy <= 100.0f) {
+                    gRadiusDragging = true;
+                    gRadiusObject = selectedObject->id;
+                    started = true;
+                }
+            }
+            if(!started && selectedObject && gGizmo.mode()!=GizmoMode::Select){
                 const Vec2 world=canvas.input().screenToCanvas(p);
                 const HandleSettings hs{9.0f/canvas.input().zoom(),28.0f/canvas.input().zoom(),6.0f/canvas.input().zoom()};
                 HandleHit hit{};
@@ -230,13 +309,21 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
         if(io.MouseWheel!=0.0f)canvas.pointerWheel(p,io.MouseWheel);
     }
     if(ImGui::IsMouseDown(ImGuiMouseButton_Left)||ImGui::IsMouseDown(ImGuiMouseButton_Middle)){
-        if(gGizmoDragging){
+        if (gRadiusDragging) {
+            if (UIObject* object = registry.find(gRadiusObject)) {
+                const Vec2 world = canvas.input().screenToCanvas(p);
+                const Rect b = object->bounds();
+                const float maxRadius = std::max(0.0f, std::min(b.width(), b.height()) * 0.5f);
+                object->cornerRadius = std::clamp(0.5f * ((world.x - b.min.x) + (world.y - b.min.y)), 0.0f, maxRadius);
+            }
+        } else if(gGizmoDragging){
             if(UIObject* object=registry.find(gGizmoObject))
                 gGizmo.update(*object,canvas.input().screenToCanvas(p),gKeepAspect,gRotationSnapDegrees*0.0174532925f);
         }else canvas.pointerMove({p,{},PointerButton::None,modifiers,0});
     }
     if(ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
-        if(gGizmoDragging){gGizmo.end();gGizmoDragging=false;gGizmoObject={};}
+        if (gRadiusDragging) { gRadiusDragging = false; gRadiusObject = {}; }
+        else if(gGizmoDragging){gGizmo.end();gGizmoDragging=false;gGizmoObject={};}
         else canvas.pointerUp({p,{},PointerButton::Left,modifiers,0});
     }
     if(ImGui::IsMouseReleased(ImGuiMouseButton_Middle))canvas.pointerUp({p,{},PointerButton::Middle,modifiers,0});
@@ -280,6 +367,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui::BeginChild("CenterPanel",ImVec2(0,0),false);DrawCanvas(registry,canvas);ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("RightPanel",ImVec2(285,0),true);DrawInspector(registry,canvas);ImGui::EndChild();
+        DrawAIGenerator();
         ImGui::EndChild();ImGui::End();
         ImGui::Render();
         const float clear[4]={0.055f,0.060f,0.070f,1.0f};
