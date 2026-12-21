@@ -194,7 +194,7 @@ static std::string EscapeCppString(const std::string& value) {
     std::string out;
     for (char c : value) {
         if (c == '\\' || c == '"') out += '\\';
-        if (c == '\n') out += "\\n";
+        if (c == '\n') out += "\n";
         else if (c == '\r') out += "\\r";
         else out += c;
     }
@@ -244,7 +244,7 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
                 if (script != gScripts.end() && !script->second.functionName.empty())
                     file << " " << script->second.functionName << "();";
             }
-            file << " }\\n";
+            file << " }\n";
         } else {
             const int red = static_cast<int>(std::clamp(object->fillColor.r, 0.0f, 1.0f) * 255.0f);
             const int green = static_cast<int>(std::clamp(object->fillColor.g, 0.0f, 1.0f) * 255.0f);
@@ -305,7 +305,7 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         if(ImGui::InputTextMultiline("##cpp_source",source,sizeof(source),ImVec2(-1,240),ImGuiInputTextFlags_AllowTabInput))script.source=source;
         if(ImGui::Button("Save script as .cpp")){
             char savePath[MAX_PATH]="Script.cpp"; OPENFILENAMEA d{}; d.lStructSize=sizeof(d);
-            d.lpstrFilter="C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0"; d.lpstrFile=savePath; d.nMaxFile=MAX_PATH; d.lpstrDefExt="cpp"; d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+            d.lpstrFilter="C++ source (*.cpp)\0*.cpp\0All files (*.*)\0*.*\0"; d.lpstrFile=savePath; d.nMaxFile=MAX_PATH; d.lpstrDefExt="cpp"; d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
             if(GetSaveFileNameA(&d)){std::ofstream out(savePath,std::ios::binary);if(out){out<<script.source;script.path=savePath;}}
         }
     }
@@ -367,7 +367,7 @@ static void DrawButtonScriptEditor() {
         if (ImGui::Button("Save As .cpp", ImVec2(130, 0))) {
             char savePath[MAX_PATH] = "ButtonScript.cpp";
             OPENFILENAMEA dialog{}; dialog.lStructSize = sizeof(dialog);
-            dialog.lpstrFilter = "C++ source (*.cpp)\\0*.cpp\\0All files (*.*)\\0*.*\\0";
+            dialog.lpstrFilter = "C++ source (*.cpp)\0*.cpp\0All files (*.*)\0*.*\0";
             dialog.lpstrFile = savePath; dialog.nMaxFile = MAX_PATH; dialog.lpstrDefExt = "cpp";
             dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
             if (GetSaveFileNameA(&dialog)) {
