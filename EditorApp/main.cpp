@@ -60,6 +60,8 @@ static std::unordered_map<unsigned long long, ScriptAsset> gScripts;
 static std::unordered_map<unsigned long long, unsigned long long> gButtonScripts;
 static std::unordered_map<unsigned long long, std::string> gTextScripts;
 static std::unordered_map<unsigned long long, std::string> gTextOutputs;
+static unsigned long long gLoadedDisplayScript = 0;
+static char gDisplayScriptBuffer[8192]{};
 static unsigned long long gEditingScript = 0;
 static bool gOpenScriptEditor = false;
 
@@ -820,7 +822,7 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
     if(!in)return false;
     registry.clear(); for(UIObject* o:loaded.objects())registry.insert(*o);
     gTextScripts=std::move(textScripts);gScripts=std::move(scripts);gButtonScripts=std::move(bindings);
-    gConnections=std::move(links);gTextOutputs.clear();gVideoDisplays.clear();canvas.selection().clear();return true;
+    gConnections=std::move(links);gTextOutputs.clear();gVideoDisplays.clear();gLoadedDisplayScript=0;canvas.selection().clear();return true;
 }
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
@@ -879,17 +881,15 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         }
 
         if (object->displayScriptMode) {
-            static unsigned long long loadedDisplayScript = 0;
-            static char displayScriptBuffer[8192]{};
-            if (loadedDisplayScript != key) {
-                std::snprintf(displayScriptBuffer, sizeof(displayScriptBuffer), "%s", object->displayScript.c_str());
-                loadedDisplayScript = key;
+            if (gLoadedDisplayScript != key) {
+                std::snprintf(gDisplayScriptBuffer, sizeof(gDisplayScriptBuffer), "%s", object->displayScript.c_str());
+                gLoadedDisplayScript = key;
             }
             ImGui::TextDisabled("Commands: print(\"text\"), clear()");
-            if (ImGui::InputTextMultiline("Output script", displayScriptBuffer, sizeof(displayScriptBuffer), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput))
-                object->displayScript = displayScriptBuffer;
+            if (ImGui::InputTextMultiline("Output script", gDisplayScriptBuffer, sizeof(gDisplayScriptBuffer), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput))
+                object->displayScript = gDisplayScriptBuffer;
             if (ImGui::Button("Run display script")) {
-                object->displayScript = displayScriptBuffer;
+                object->displayScript = gDisplayScriptBuffer;
                 std::istringstream lines(object->displayScript);
                 std::string line, output;
                 auto argument = [](const std::string& value) {
