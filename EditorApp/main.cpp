@@ -406,8 +406,7 @@ static bool NexusAIFindVec2(const std::string& args,float& x,float& y) {
     std::size_t e=0;
     if(!NexusAIFloat(args,open+1,x,e))return false;
     const auto comma=args.find(',',e);if(comma==std::string::npos)return false;
-    return NexusAIFloat(args,comma+1,y,e);
-}
+    return NexusAIFloat(args,comma+1,y,e);}
 static bool NexusAIParseColor(const std::string& args,Color& color,std::size_t* outCloseParen=nullptr) {
     const auto p=args.find("IM_COL32");if(p==std::string::npos)return false;
     const auto open=args.find('(',p),close=args.find(')',open);if(open==std::string::npos||close==std::string::npos)return false;
@@ -459,7 +458,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     std::vector<NexusAIWidget> widgets;
     std::vector<std::string> userIncludes;
     {
-        const std::regex includeExpr(R"(^\s*#\s*include\s*"([^"]+)"\s*$)",std::regex::multiline);
+        const std::regex includeExpr(R"inc(^\s*#\s*include\s*"([^"]+)"\s*$)inc",std::regex::multiline);
         for(std::sregex_iterator it(source.begin(),source.end(),includeExpr),last;it!=last;++it)
             userIncludes.push_back((*it)[1].str());
     }
@@ -575,7 +574,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
             std::size_t block=close;while(block<source.size()&&std::isspace(static_cast<unsigned char>(source[block])))++block;
             if(block<source.size()&&source[block]=='{'){
                 std::size_t end=block+1;int braces=1;char q=0;bool escaped=false;
-                for(;end<source.size()&&braces>0;++end){const char c=source[end];if(q){if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c==q)q=0;continue;}if(c=='"'||c=='\\''){q=c;continue;}if(c=='{')++braces;else if(c=='}')--braces;}
+                for(;end<source.size()&&braces>0;++end){const char c=source[end];if(q){if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c==q)q=0;continue;}if(c=='"'||c=='\''){q=c;continue;}if(c=='{')++braces;else if(c=='}')--braces;}
                 if(braces==0){const std::string body=source.substr(block+1,end-block-2);const std::regex callExpr(R"(\b([A-Za-z_]\w*)\s*\(\s*\)\s*;)");std::smatch call;if(std::regex_search(body,call,callExpr))w.scriptFunction=call[1].str();pos=end;}
             }
         }
@@ -646,8 +645,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
            <<o->strokeColor.r<<' '<<o->strokeColor.g<<' '<<o->strokeColor.b<<' '<<o->strokeColor.a<<' '<<o->strokeWidth<<' '
            <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<o->textSize<<' '<<o->textCentered<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<"\n";
-    out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
-    out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
+    out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";    out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
     out<<gConnections.size()<<"\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\n";
     return static_cast<bool>(out);
