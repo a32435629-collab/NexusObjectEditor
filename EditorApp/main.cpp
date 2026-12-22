@@ -245,7 +245,7 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
         if (object->type == ObjectType::Text) {
-            file << "    ImGui::TextUnformatted(\\\"" << EscapeCppString(object->text) << "\\\");\\n";
+            file << "    ImGui::TextUnformatted(\"" << EscapeCppString(object->text) << "\");\n";
         } else if (object->type == ObjectType::Button) {
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
                  << "\", ImVec2(" << w << "f, " << h << "f))) {";
