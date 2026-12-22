@@ -22,6 +22,7 @@ struct UIObject {
     float strokeWidth{0.0f};
     float opacity{1.0f};
     float cornerRadius{0.0f};
+    std::string text{"Text"};
 
     int zIndex{0};
     bool visible{true};
