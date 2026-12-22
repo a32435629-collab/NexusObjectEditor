@@ -875,16 +875,15 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         }
 
         if (object->displayScriptMode) {
-            static std::unordered_map<unsigned long long, std::string> scriptBuffers;
-            std::string& buffer = scriptBuffers[key];
-            if (ImGui::IsWindowAppearing() || buffer.empty()) buffer = object->displayScript;
-            char edit[8192]{};
-            std::snprintf(edit, sizeof(edit), "%s", buffer.c_str());
-            ImGui::TextDisabled("Commands: print(\"text\"), clear()");
-            if (ImGui::InputTextMultiline("Output script", edit, sizeof(edit), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput)) {
-                buffer = edit;
-                object->displayScript = buffer;
+            static unsigned long long loadedDisplayScript = 0;
+            static char displayScriptBuffer[8192]{};
+            if (loadedDisplayScript != key) {
+                std::snprintf(displayScriptBuffer, sizeof(displayScriptBuffer), "%s", object->displayScript.c_str());
+                loadedDisplayScript = key;
             }
+            ImGui::TextDisabled("Commands: print(\"text\"), clear()");
+            if (ImGui::InputTextMultiline("Output script", displayScriptBuffer, sizeof(displayScriptBuffer), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput))
+                object->displayScript = displayScriptBuffer;
             if (ImGui::Button("Run display script")) {
                 object->displayScript = buffer;
                 std::istringstream lines(object->displayScript);
