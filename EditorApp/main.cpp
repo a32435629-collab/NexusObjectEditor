@@ -577,7 +577,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 2\n"<<registry.size()<<"\n";
+    out<<"NEXUS_UI 3\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
@@ -594,7 +594,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
     std::ifstream in(path,std::ios::binary); if(!in)return false;
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||version!=2)return false;
+    if(!in||magic!="NEXUS_UI"||version!=3)return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
@@ -602,7 +602,7 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
         in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
           >>o.transform.size.x>>o.transform.size.y>>o.transform.scale.x>>o.transform.scale.y>>o.transform.rotation>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
           >>o.fillColor.b>>o.fillColor.a>>o.strokeColor.r>>o.strokeColor.g>>o.strokeColor.b>>o.strokeColor.a>>o.strokeWidth
-          >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a;
+          >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a>>o.textSize>>o.textCentered;
         if(!in||type<0||type>static_cast<int>(ObjectType::Button)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
         o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
         o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
@@ -690,6 +690,9 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         if(ImGui::InputTextMultiline("Content",textBuffer,sizeof(textBuffer),ImVec2(-1,82),ImGuiInputTextFlags_AllowTabInput))object->text=textBuffer;
         float textColor[4]={object->textColor.r,object->textColor.g,object->textColor.b,object->textColor.a};
         if(ImGui::ColorEdit4("Text color",textColor))object->textColor={textColor[0],textColor[1],textColor[2],textColor[3]};
+        ImGui::DragFloat("Font size", &object->textSize, 0.5f, 6.0f, 160.0f, "%.1f px");
+        ImGui::Checkbox("Center text", &object->textCentered);
+        ImGui::TextDisabled("Font size uses screen pixels; canvas zoom does not scale it.");
         ImGui::TextDisabled("Script commands: print(\"text\"), set_text(\"text\"), clear()");
         if(ImGui::InputTextMultiline("Script",scriptBuffer,sizeof(scriptBuffer),ImVec2(-1,105),ImGuiInputTextFlags_AllowTabInput))gTextScripts[key]=scriptBuffer;
         if(ImGui::Button("Execute script")){
@@ -903,9 +906,18 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
         if(object->type==ObjectType::Text){
             const Vec2 at=canvas.input().canvasToScreen(object->transform.position);
             const ImU32 color=IM_COL32(static_cast<int>(std::clamp(object->textColor.r*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.g*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.b*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.a*object->opacity,0.0f,1.0f)*255));
-            draw->AddText({at.x,at.y},color,object->text.c_str());
+            ImFont* font=ImGui::GetFont();
+            const float fontSize=std::clamp(object->textSize,6.0f,160.0f);
+            const ImVec2 textExtent=font->CalcTextSizeA(fontSize,FLT_MAX,0.0f,object->text.c_str());
+            const Rect textBounds=object->bounds();
+            const Vec2 screenMin=canvas.input().canvasToScreen(textBounds.min);
+            const Vec2 screenMax=canvas.input().canvasToScreen(textBounds.max);
+            const float boxWidth=screenMax.x-screenMin.x,boxHeight=screenMax.y-screenMin.y;
+            const float tx=object->textCentered?screenMin.x+(boxWidth-textExtent.x)*0.5f:at.x;
+            const float ty=object->textCentered?screenMin.y+(boxHeight-textExtent.y)*0.5f:at.y;
+            draw->AddText(font,fontSize,{tx,ty},color,object->text.c_str());
             const auto result=gTextOutputs.find(static_cast<unsigned long long>(object->id.value()));
-            if(result!=gTextOutputs.end()&&!result->second.empty())draw->AddText({at.x,at.y+ImGui::GetTextLineHeight()+3},IM_COL32(110,220,160,255),result->second.c_str());
+            if(result!=gTextOutputs.end()&&!result->second.empty())draw->AddText(font,fontSize,{tx,ty+textExtent.y+3},IM_COL32(110,220,160,255),result->second.c_str());
         } else if(object->type==ObjectType::Button){
             const Vec2 center=canvas.input().canvasToScreen(object->bounds().center());
             draw->AddText({center.x-ImGui::CalcTextSize(object->name.c_str()).x*0.5f,center.y-ImGui::GetTextLineHeight()*0.5f},IM_COL32(245,248,255,255),object->name.c_str());
