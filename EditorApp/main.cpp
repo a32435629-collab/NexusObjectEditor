@@ -686,6 +686,8 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
             loadedText=key;
         }
         if(ImGui::InputTextMultiline("Content",textBuffer,sizeof(textBuffer),ImVec2(-1,82),ImGuiInputTextFlags_AllowTabInput))object->text=textBuffer;
+        float textColor[4]={object->textColor.r,object->textColor.g,object->textColor.b,object->textColor.a};
+        if(ImGui::ColorEdit4("Text color",textColor))object->textColor={textColor[0],textColor[1],textColor[2],textColor[3]};
         ImGui::TextDisabled("Script commands: print(\"text\"), set_text(\"text\"), clear()");
         if(ImGui::InputTextMultiline("Script",scriptBuffer,sizeof(scriptBuffer),ImVec2(-1,105),ImGuiInputTextFlags_AllowTabInput))gTextScripts[key]=scriptBuffer;
         if(ImGui::Button("Execute script")){
@@ -898,7 +900,7 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
         if (!object || !object->visible) continue;
         if(object->type==ObjectType::Text){
             const Vec2 at=canvas.input().canvasToScreen(object->transform.position);
-            const ImU32 color=IM_COL32(static_cast<int>(std::clamp(object->fillColor.r*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.g*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.b*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.a*object->opacity,0.0f,1.0f)*255));
+            const ImU32 color=IM_COL32(static_cast<int>(std::clamp(object->textColor.r*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.g*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.b*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->textColor.a*object->opacity,0.0f,1.0f)*255));
             draw->AddText({at.x,at.y},color,object->text.c_str());
             const auto result=gTextOutputs.find(static_cast<unsigned long long>(object->id.value()));
             if(result!=gTextOutputs.end()&&!result->second.empty())draw->AddText({at.x,at.y+ImGui::GetTextLineHeight()+3},IM_COL32(110,220,160,255),result->second.c_str());
