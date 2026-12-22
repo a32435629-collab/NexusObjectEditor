@@ -779,9 +779,9 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 }
 
 
-static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
+static bool SaveProjectFile(const ObjectRegistry& registry, const Canvas& canvas, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 5\n"<<registry.size()<<"\n";
+    out<<"NEXUS_UI 6\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
@@ -792,12 +792,15 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";    out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
     out<<gConnections.size()<<"\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\n";
+    const Vec2 canvasPan=canvas.input().pan();
+    RECT client{}; GetClientRect(gWindow,&client);
+    out<<canvasPan.x<<' '<<canvasPan.y<<' '<<canvas.input().zoom()<<' '<<(client.right-client.left)<<' '<<(client.bottom-client.top)<<"\n";
     return static_cast<bool>(out);
 }
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
     std::ifstream in(path,std::ios::binary); if(!in)return false;
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||(version!=4&&version!=5))return false;
+    if(!in||magic!="NEXUS_UI"||(version!=4&&version!=5&&version!=6))return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
@@ -819,10 +822,23 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
     for(std::size_t i=0;i<count&&in;++i){unsigned long long a,b;in>>a>>b;bindings[a]=b;}
     std::vector<UIConnection> links;in>>count;
     for(std::size_t i=0;i<count&&in;++i){unsigned long long a,b;in>>a>>b;links.push_back({ObjectId{a},ObjectId{b}});}
+    Vec2 savedCanvasPan{}; float savedCanvasZoom=1.0f; int savedClientWidth=0,savedClientHeight=0;
+    if(version>=6) in>>savedCanvasPan.x>>savedCanvasPan.y>>savedCanvasZoom>>savedClientWidth>>savedClientHeight;
     if(!in)return false;
     registry.clear(); for(UIObject* o:loaded.objects())registry.insert(*o);
     gTextScripts=std::move(textScripts);gScripts=std::move(scripts);gButtonScripts=std::move(bindings);
-    gConnections=std::move(links);gTextOutputs.clear();gVideoDisplays.clear();gLoadedDisplayScript=0;canvas.selection().clear();return true;
+    gConnections=std::move(links);gTextOutputs.clear();gVideoDisplays.clear();gLoadedDisplayScript=0;canvas.selection().clear();
+    if(version>=6){
+        canvas.input().setView(savedCanvasPan,std::clamp(savedCanvasZoom,0.05f,32.0f));
+        if(savedClientWidth>0&&savedClientHeight>0){
+            RECT windowRect{0,0,savedClientWidth,savedClientHeight};
+            const DWORD style=static_cast<DWORD>(GetWindowLongPtr(gWindow,GWL_STYLE));
+            const DWORD exStyle=static_cast<DWORD>(GetWindowLongPtr(gWindow,GWL_EXSTYLE));
+            AdjustWindowRectEx(&windowRect,style,FALSE,exStyle);
+            SetWindowPos(gWindow,nullptr,0,0,windowRect.right-windowRect.left,windowRect.bottom-windowRect.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+    }
+    return true;
 }
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
@@ -845,7 +861,7 @@ static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     if(ImGui::Button("Save project")){
         char path[MAX_PATH]="NexusProject.nui";OPENFILENAMEA d{};d.lStructSize=sizeof(d);
         d.lpstrFilter="Nexus UI project (*.nui)\0*.nui\0All files (*.*)\0*.*\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt="nui";d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
-        if(GetSaveFileNameA(&d))gBuilderStatus=SaveProjectFile(registry,path)?"Project saved.":"Project save failed.";
+        if(GetSaveFileNameA(&d))gBuilderStatus=SaveProjectFile(registry,canvas,path)?"Project saved.":"Project save failed.";
     }
     ImGui::SameLine();
     if(ImGui::Button("Load project")){
@@ -1243,6 +1259,19 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             const Vec2 screenMin=canvas.input().canvasToScreen(textBounds.min);
             const Vec2 screenMax=canvas.input().canvasToScreen(textBounds.max);
             const float boxWidth=screenMax.x-screenMin.x,boxHeight=screenMax.y-screenMin.y;
+            const float rounding=object->shape==ShapeType::RoundedRectangle?object->cornerRadius*canvas.input().zoom():0.0f;
+            const int fillR=static_cast<int>(std::clamp(object->fillColor.r,0.0f,1.0f)*255.0f);
+            const int fillG=static_cast<int>(std::clamp(object->fillColor.g,0.0f,1.0f)*255.0f);
+            const int fillB=static_cast<int>(std::clamp(object->fillColor.b,0.0f,1.0f)*255.0f);
+            const int fillA=static_cast<int>(std::clamp(object->fillColor.a*object->opacity,0.0f,1.0f)*255.0f);
+            if(fillA>0)draw->AddRectFilled({screenMin.x,screenMin.y},{screenMax.x,screenMax.y},IM_COL32(fillR,fillG,fillB,fillA),rounding);
+            if(object->strokeWidth>0.0f){
+                const int sr=static_cast<int>(std::clamp(object->strokeColor.r,0.0f,1.0f)*255.0f);
+                const int sg=static_cast<int>(std::clamp(object->strokeColor.g,0.0f,1.0f)*255.0f);
+                const int sb=static_cast<int>(std::clamp(object->strokeColor.b,0.0f,1.0f)*255.0f);
+                const int sa=static_cast<int>(std::clamp(object->strokeColor.a*object->opacity,0.0f,1.0f)*255.0f);
+                draw->AddRect({screenMin.x,screenMin.y},{screenMax.x,screenMax.y},IM_COL32(sr,sg,sb,sa),rounding,0,object->strokeWidth*canvas.input().zoom());
+            }
             const float tx=object->textCentered?screenMin.x+(boxWidth-textExtent.x)*0.5f:at.x;
             const float ty=object->textCentered?screenMin.y+(boxHeight-textExtent.y)*0.5f:at.y;
             draw->AddText(font,fontSize,{tx,ty},color,object->text.c_str());
