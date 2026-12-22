@@ -392,9 +392,10 @@ static bool NexusAIFindVec2(const std::string& args,float& x,float& y) {
     const auto comma=args.find(',',e);if(comma==std::string::npos)return false;
     return NexusAIFloat(args,comma+1,y,e);
 }
-static bool NexusAIParseColor(const std::string& args,Color& color) {
+static bool NexusAIParseColor(const std::string& args,Color& color,std::size_t* outCloseParen=nullptr) {
     const auto p=args.find("IM_COL32");if(p==std::string::npos)return false;
     const auto open=args.find('(',p),close=args.find(')',open);if(open==std::string::npos||close==std::string::npos)return false;
+    if(outCloseParen)*outCloseParen=close;
     int c[4]={0,0,0,255};std::string values=args.substr(open+1,close-open-1);std::replace(values.begin(),values.end(),',',' ');
     std::istringstream stream(values);for(int i=0;i<4;++i)if(!(stream>>c[i]))return false;
     for(int i=0;i<4;++i)c[i]=std::clamp(c[i],0,255);
@@ -409,6 +410,8 @@ struct NexusAIWidget {
     std::string text;
     std::size_t order=0;
     bool explicitPosition=false;
+    unsigned long long sourceId=0;
+    std::string scriptFunction;
 };
 static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* cpp,const char* ini,std::string& report) {
     std::ifstream input(cpp,std::ios::binary);
@@ -438,6 +441,21 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     }
 
     std::vector<NexusAIWidget> widgets;
+    std::vector<std::string> userIncludes;
+    {
+        const std::regex includeExpr(R"(^\s*#\s*include\s*"([^"]+)"\s*$)",std::regex::multiline);
+        for(std::sregex_iterator it(source.begin(),source.end(),includeExpr),last;it!=last;++it)
+            userIncludes.push_back((*it)[1].str());
+    }
+    std::vector<std::pair<unsigned long long,unsigned long long>> sourceConnections;
+    {
+        const std::regex edgeExpr(R"(\{\s*(\d+)\s*ull?\s*,\s*(\d+)\s*ull?\s*\})");
+        const auto table=source.find("kUIConnections");
+        if(table!=std::string::npos){const auto end=source.find("}};",table);const auto body=source.substr(table,end==std::string::npos?std::string::npos:end-table);
+            for(std::sregex_iterator it(body.begin(),body.end(),edgeExpr),last;it!=last;++it)
+                sourceConnections.emplace_back(std::stoull((*it)[1].str()),std::stoull((*it)[2].str()));
+        }
+    }
     float cursorX=0,cursorY=0;
     bool cursorKnown=false;
     float flowX=18.0f,flowY=48.0f,rowHeight=0.0f;
@@ -477,9 +495,9 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
         }
         if(depth!=0)break;
         const std::string args=source.substr(open+1,close-open-2);
-        if(token=="Text"||token=="TextWrapped"||token=="TextDisabled"||token=="LabelText"){
+        if(token=="Text"||token=="TextUnformatted"||token=="TextWrapped"||token=="TextDisabled"||token=="LabelText"){
             NexusAIWidget w; w.type=ObjectType::Text; w.shape=ShapeType::RoundedRectangle; w.radius=5.0f; w.name="Text";
-            w.text=NexusAIStringArg(args); if(w.text.empty())w.text=token;
+            w.text=NexusAIStringArg(args); if(args.find('"')==std::string::npos)w.text=token;
             w.w=std::max(80.0f,static_cast<float>(w.text.size())*8.0f);w.h=24.0f;
             w.explicitPosition=cursorKnown;w.x=cursorKnown?cursorX:flowX;w.y=cursorKnown?cursorY:flowY;
             if(!cursorKnown){if(flowX+w.w>900.0f){flowX=18.0f;flowY+=rowHeight+8.0f;rowHeight=0.0f;}w.x=flowX;w.y=flowY;flowX+=w.w+8.0f;rowHeight=std::max(rowHeight,w.h);}
@@ -523,17 +541,31 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
             std::smatch dimension;
             if(std::regex_search(args,dimension,widthExpr))w.w=std::max(1.0f,std::stof(dimension[1].str()));
             if(std::regex_search(args,dimension,heightExpr))w.h=std::max(1.0f,std::stof(dimension[1].str()));
-            NexusAIParseColor(args,w.fill);
-            const auto rounding=args.find(',',args.find("IM_COL32"));
+            std::size_t colClose=std::string::npos;
+            NexusAIParseColor(args,w.fill,&colClose);
+            const auto rounding=colClose==std::string::npos?std::string::npos:args.find(',',colClose+1);
             if(rounding!=std::string::npos){float radius=0;std::size_t e=0;if(NexusAIFloat(args,rounding+1,radius,e))w.radius=std::max(0.0f,radius);}
+            if(w.radius>0.0f)w.shape=ShapeType::RoundedRectangle;
         } else if(token=="Dummy") {w.name="Spacer";w.fill={0,0,0,0};}
         if(!cursorKnown){
             if(flowX+w.w>900.0f){flowX=18.0f;flowY+=rowHeight+8.0f;rowHeight=0.0f;}
             w.x=flowX;w.y=flowY;flowX+=w.w+8.0f;rowHeight=std::max(rowHeight,w.h);
         }
+        if(type==ObjectType::Button){
+            const auto marker=w.name.rfind("##");
+            if(marker!=std::string::npos&&marker+2<w.name.size()){
+                try{std::size_t used=0;const auto parsed=std::stoull(w.name.substr(marker+2),&used);if(used==w.name.size()-marker-2){w.sourceId=parsed;w.name.resize(marker);}}catch(...){}
+            }
+            std::size_t block=close;while(block<source.size()&&std::isspace(static_cast<unsigned char>(source[block])))++block;
+            if(block<source.size()&&source[block]=='{'){
+                std::size_t end=block+1;int braces=1;char q=0;bool escaped=false;
+                for(;end<source.size()&&braces>0;++end){const char c=source[end];if(q){if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c==q)q=0;continue;}if(c=='"'||c=='\\''){q=c;continue;}if(c=='{')++braces;else if(c=='}')--braces;}
+                if(braces==0){const std::string body=source.substr(block+1,end-block-2);const std::regex callExpr(R"(\b([A-Za-z_]\w*)\s*\(\s*\)\s*;)");std::smatch call;if(std::regex_search(body,call,callExpr))w.scriptFunction=call[1].str();pos=end;}
+            }
+        }
         widgets.push_back(std::move(w));
         cursorKnown=false;
-        pos=close;
+        if(pos<close)pos=close;
     }
 
     if(widgets.empty()){report="No supported ImGui drawing or widget calls found. No objects were created.";return false;}
@@ -545,26 +577,39 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
     // Import transaction: all parsed widgets are prepared before mutating the registry.
     ObjectId root=registry.create(windowName,ObjectType::Container);
+    if(UIObject* rootObject=registry.find(root))rootObject->zIndex=0;
     if(UIObject* object=registry.find(root)){
         object->shape=ShapeType::RoundedRectangle;object->cornerRadius=0;
         object->transform.position={windowLayout.x,windowLayout.y};
         object->transform.setSize({windowLayout.w,windowLayout.h});
         object->fillColor={0.075f,0.085f,0.115f,0.96f};object->strokeColor={0.24f,0.29f,0.40f,1};object->strokeWidth=1;
     }
-    int exact=0;
+    int exact=0;int layer=1;
+    std::unordered_map<unsigned long long,ObjectId> importedIds;
+    gConnections.clear();
     for(const auto& w:widgets){
         ObjectId id=registry.create(w.name,w.type);
+        if(w.sourceId)importedIds[w.sourceId]=id;
         if(UIObject* object=registry.find(id)){
             object->shape=w.shape;
+            object->zIndex=layer++;
             if(w.type==ObjectType::Text)object->text=w.text;
             object->cornerRadius=w.radius;
             object->transform.position={windowLayout.x+w.x,windowLayout.y+w.y};
             object->transform.setSize({w.w,w.h});
             object->fillColor=w.fill;
             object->strokeColor={0.30f,0.36f,0.46f,1};object->strokeWidth=w.type==ObjectType::Button?1.0f:0.0f;
+            if(!w.scriptFunction.empty()){
+                ScriptAsset asset;
+                if(!userIncludes.empty())asset.path=userIncludes.front();
+                asset.functionName=w.scriptFunction;
+                gScripts[static_cast<unsigned long long>(id.value())]=std::move(asset);
+                gButtonScripts[static_cast<unsigned long long>(id.value())]=static_cast<unsigned long long>(id.value());
+            }
             if(w.explicitPosition)++exact;
         }
     }
+    for(const auto& edge:sourceConnections){const auto from=importedIds.find(edge.first),to=importedIds.find(edge.second);if(from!=importedIds.end()&&to!=importedIds.end())gConnections.push_back({from->second,to->second});}
     canvas.selection().select(root);
     std::ostringstream message;
     message<<"Recreated '"<<windowName<<"': "<<widgets.size()<<" source elements + 1 root. ";
