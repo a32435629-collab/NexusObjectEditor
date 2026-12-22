@@ -244,7 +244,9 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float w = object->transform.size.x;
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
-        if (object->type == ObjectType::Button) {
+        if (object->type == ObjectType::Text) {
+            file << "    ImGui::TextUnformatted(\\\"" << EscapeCppString(object->text) << "\\\");\\n";
+        } else if (object->type == ObjectType::Button) {
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
                  << "\", ImVec2(" << w << "f, " << h << "f))) {";
             const auto binding = gButtonScripts.find(id);
@@ -575,17 +577,17 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 1\\n"<<registry.size()<<"\\n";
+    out<<"NEXUS_UI 1\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
-           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<"\\n";
-    out<<gTextScripts.size()<<"\\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\\n";
-    out<<gScripts.size()<<"\\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\\n";
-    out<<gButtonScripts.size()<<"\\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\\n";
-    out<<gConnections.size()<<"\\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\\n";
+           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<"\n";
+    out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
+    out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
+    out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
+    out<<gConnections.size()<<"\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\n";
     return static_cast<bool>(out);
 }
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
@@ -636,13 +638,13 @@ static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::SameLine();
     if(ImGui::Button("Save project")){
         char path[MAX_PATH]="NexusProject.nui";OPENFILENAMEA d{};d.lStructSize=sizeof(d);
-        d.lpstrFilter="Nexus UI project (*.nui)\\0*.nui\\0All files (*.*)\\0*.*\\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt="nui";d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+        d.lpstrFilter="Nexus UI project (*.nui)\0*.nui\0All files (*.*)\0*.*\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt="nui";d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
         if(GetSaveFileNameA(&d))gBuilderStatus=SaveProjectFile(registry,path)?"Project saved.":"Project save failed.";
     }
     ImGui::SameLine();
     if(ImGui::Button("Load project")){
         char path[MAX_PATH]{};OPENFILENAMEA d{};d.lStructSize=sizeof(d);
-        d.lpstrFilter="Nexus UI project (*.nui)\\0*.nui\\0All files (*.*)\\0*.*\\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+        d.lpstrFilter="Nexus UI project (*.nui)\0*.nui\0All files (*.*)\0*.*\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
         if(GetOpenFileNameA(&d))gBuilderStatus=LoadProjectFile(registry,canvas,path)?"Project loaded.":"Project load failed or file is invalid.";
     }
     ImGui::SameLine();
