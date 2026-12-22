@@ -903,29 +903,65 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
         canvas.selection().select(id);
     }
     ImGui::Separator();
-    for(ObjectId id:registry.ids()){
-        UIObject* object=registry.find(id);if(!object)continue;
+
+    auto drawObjectRow = [&](ObjectId id) {
+        UIObject* object=registry.find(id);
+        if(!object)return;
         ImGui::PushID(static_cast<int>(id.value()&0x7fffffff));
-        bool active=canvas.selection().isSelected(id);
+        const bool active=canvas.selection().isSelected(id);
         if(ImGui::Selectable(object->name.c_str(),active))canvas.selection().select(id);
-        if (ImGui::BeginPopupContextItem("HierarchyObjectContext")) {
-            if (ImGui::MenuItem("Select")) canvas.selection().select(id);
-            if (object->type == ObjectType::Button && ImGui::MenuItem("Edit C++ Script")) OpenButtonScriptEditor(id);
+        if(ImGui::BeginPopupContextItem("HierarchyObjectContext")){
+            if(ImGui::MenuItem("Select"))canvas.selection().select(id);
+            if(object->type==ObjectType::Button&&ImGui::MenuItem("Edit C++ Script"))OpenButtonScriptEditor(id);
+            if(gScripts.find(static_cast<unsigned long long>(id.value()))!=gScripts.end()&&ImGui::MenuItem("Edit Script"))OpenButtonScriptEditor(id);
             DrawMaterialMenu(*object);
-            if (ImGui::MenuItem("Duplicate")) {
-                UIObject copy = *object; copy.id = {}; copy.name += " Copy";
-                copy.transform.position.x += 24.0f; copy.transform.position.y += 24.0f;
-                canvas.selection().select(registry.insert(std::move(copy)));
+            if(ImGui::MenuItem("Duplicate")){
+                UIObject copy=*object;copy.id={};copy.name+=" Copy";
+                copy.transform.position.x+=24.0f;copy.transform.position.y+=24.0f;
+                const ObjectId duplicate=registry.insert(std::move(copy));
+                const auto script=gScripts.find(static_cast<unsigned long long>(id.value()));
+                if(script!=gScripts.end())gScripts[static_cast<unsigned long long>(duplicate.value())]=script->second;
+                canvas.selection().select(duplicate);
             }
-            if (ImGui::MenuItem("Delete")) {
-                RemoveObjectReferences(id); registry.erase(id); canvas.selection().clear();
+            if(ImGui::MenuItem("Delete")){
+                RemoveObjectReferences(id);registry.erase(id);
+                if(canvas.selection().isSelected(id))canvas.selection().clear();
             }
             ImGui::EndPopup();
         }
         ImGui::SameLine();
         ImGui::TextDisabled("#%llu",static_cast<unsigned long long>(id.value()));
         ImGui::PopID();
+    };
+
+    std::vector<ObjectId> scriptIds,buttonIds,objectIds;
+    for(ObjectId id:registry.ids()){
+        const UIObject* object=registry.find(id);
+        if(!object)continue;
+        if(gScripts.find(static_cast<unsigned long long>(id.value()))!=gScripts.end())
+            scriptIds.push_back(id);
+        else if(object->type==ObjectType::Button)
+            buttonIds.push_back(id);
+        else
+            objectIds.push_back(id);
     }
+
+    const std::string scriptsLabel="Scripts ("+std::to_string(scriptIds.size())+")";
+    if(ImGui::CollapsingHeader(scriptsLabel.c_str(),ImGuiTreeNodeFlags_DefaultOpen)){
+        if(scriptIds.empty())ImGui::TextDisabled("No scripts");
+        for(ObjectId id:scriptIds)drawObjectRow(id);
+    }
+    const std::string buttonsLabel="Buttons ("+std::to_string(buttonIds.size())+")";
+    if(ImGui::CollapsingHeader(buttonsLabel.c_str(),ImGuiTreeNodeFlags_DefaultOpen)){
+        if(buttonIds.empty())ImGui::TextDisabled("No buttons");
+        for(ObjectId id:buttonIds)drawObjectRow(id);
+    }
+    const std::string objectsLabel="Objects ("+std::to_string(objectIds.size())+")";
+    if(ImGui::CollapsingHeader(objectsLabel.c_str(),ImGuiTreeNodeFlags_DefaultOpen)){
+        if(objectIds.empty())ImGui::TextDisabled("No objects");
+        for(ObjectId id:objectIds)drawObjectRow(id);
+    }
+
     if(ImGui::Button("Delete selected")&&!canvas.selection().selected().empty()){
         const auto ids=canvas.selection().selected();
         for(ObjectId id:ids){RemoveObjectReferences(id);registry.erase(id);}
