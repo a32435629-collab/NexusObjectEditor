@@ -245,22 +245,12 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
         if (object->type == ObjectType::Display) {
-        ImGui::Separator(); ImGui::Text("Video Display");
-        ImGui::TextDisabled("Video audio is disabled for this display.");
-        char videoPath[MAX_PATH]{};
-        std::snprintf(videoPath,sizeof(videoPath),"%s",object->videoPath.c_str());
-        if(ImGui::InputText("Video file",videoPath,sizeof(videoPath)))object->videoPath=videoPath;
-        if(ImGui::Button("Browse video...")){
-            char selectedPath[MAX_PATH]{};
-            OPENFILENAMEA dialog{};dialog.lStructSize=sizeof(dialog);
-            dialog.lpstrFilter="Video files (*.mp4;*.wmv;*.avi;*.mov;*.mkv)\\0*.mp4;*.wmv;*.avi;*.mov;*.mkv\\0All files (*.*)\\0*.*\\0";
-            dialog.lpstrFile=selectedPath;dialog.nMaxFile=MAX_PATH;dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
-            if(GetOpenFileNameA(&dialog))object->videoPath=selectedPath;
-        }
-        ImGui::TextDisabled("Display surface and source path are stored in the project.");
-        ImGui::TextDisabled("Video decoding/playback is not implemented yet.");
-    }
-    if (object->type == ObjectType::Text) {
+            file << "    ImGui::BeginChild(\\\"Video Display##" << id << "\\\", ImVec2(" << w << "f, " << h << "f), true);\\n";
+            file << "    ImGui::TextDisabled(\\\"VIDEO DISPLAY\\\");\\n";
+            if (!object->videoPath.empty())
+                file << "    ImGui::TextDisabled(\\\"" << EscapeCppString(object->videoPath) << "\\\");\\n";
+            file << "    ImGui::EndChild();\\n";
+        } else if (object->type == ObjectType::Text) {
             file << "    ImGui::TextUnformatted(\"" << EscapeCppString(object->text) << "\");\n";
         } else if (object->type == ObjectType::Button) {
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
