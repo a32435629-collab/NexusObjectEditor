@@ -645,7 +645,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->transform.scale.x<<' '<<o->transform.scale.y<<' '<<o->transform.rotation<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
            <<o->strokeColor.r<<' '<<o->strokeColor.g<<' '<<o->strokeColor.b<<' '<<o->strokeColor.a<<' '<<o->strokeWidth<<' '
-           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<"\n";
+           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<o->textSize<<' '<<o->textCentered<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<"\n";
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
     out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
@@ -990,9 +990,9 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             const Vec2 a=canvas.input().canvasToScreen(r.min),b=canvas.input().canvasToScreen(r.max);
             draw->AddRectFilled({a.x,a.y},{b.x,b.y},IM_COL32(7,9,14,255),object->cornerRadius);
             draw->AddRect({a.x,a.y},{b.x,b.y},IM_COL32(76,91,115,255),object->cornerRadius,0,1.5f);
-            const char* label=object->videoPath.empty()?"VIDEO DISPLAY":object->videoPath.substr(object->videoPath.find_last_of("\\\\/")==std::string::npos?0:object->videoPath.find_last_of("\\\\/")+1).c_str();
-            const ImVec2 labelSize=ImGui::CalcTextSize(label);
-            draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},IM_COL32(165,180,205,255),label);
+            std::string label=object->videoPath.empty()?"VIDEO DISPLAY":object->videoPath.substr(object->videoPath.find_last_of("\\\\/")==std::string::npos?0:object->videoPath.find_last_of("\\\\/")+1);
+            const ImVec2 labelSize=ImGui::CalcTextSize(label.c_str());
+            draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},IM_COL32(165,180,205,255),label.c_str());
             draw->AddCircle({(a.x+b.x)*0.5f,(a.y+b.y)*0.5f-24.0f,},13.0f,IM_COL32(100,120,150,220),24,1.5f);
         } else if(object->type==ObjectType::Button){
             const Vec2 center=canvas.input().canvasToScreen(object->bounds().center());
