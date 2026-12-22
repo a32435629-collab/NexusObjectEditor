@@ -10,7 +10,8 @@ enum class ObjectType : std::uint8_t {
     Image,
     Container,
     Custom,
-    Button
+    Button,
+    Display
 };
 
 enum class ShapeType : std::uint8_t {
