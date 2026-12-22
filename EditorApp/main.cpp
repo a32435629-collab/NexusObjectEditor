@@ -19,6 +19,12 @@
 #include <unordered_map>
 #include <regex>
 #include <map>
+#include <cstring>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <propvarutil.h>
+#include <wrl/client.h>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -156,6 +162,126 @@ static ID3D11DeviceContext* gContext=nullptr;
 static IDXGISwapChain* gSwapChain=nullptr;
 static ID3D11RenderTargetView* gTarget=nullptr;
 static HWND gWindow=nullptr;
+
+struct VideoDisplayState {
+    Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderView;
+    std::string path;
+    UINT width = 0;
+    UINT height = 0;
+    LONG stride = 0;
+    bool failed = false;
+};
+static std::unordered_map<unsigned long long, VideoDisplayState> gVideoDisplays;
+
+static void ResetVideoDisplay(VideoDisplayState& state) {
+    state.shaderView.Reset();
+    state.texture.Reset();
+    state.reader.Reset();
+    state.width = state.height = 0;
+    state.stride = 0;
+    state.failed = false;
+}
+
+static bool OpenVideoDisplay(VideoDisplayState& state, const std::string& path) {
+    ResetVideoDisplay(state);
+    state.path = path;
+    if (path.empty() || !gDevice) return false;
+
+    Microsoft::WRL::ComPtr<IMFAttributes> attributes;
+    if (FAILED(MFCreateAttributes(&attributes, 2))) return false;
+    if (FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE))) return false;
+    const std::wstring widePath(path.begin(), path.end());
+    if (FAILED(MFCreateSourceReaderFromURL(widePath.c_str(), attributes.Get(), &state.reader))) return false;
+
+    state.reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
+    if (FAILED(state.reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE))) return false;
+
+    Microsoft::WRL::ComPtr<IMFMediaType> mediaType;
+    if (FAILED(MFCreateMediaType(&mediaType))) return false;
+    mediaType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+    mediaType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+    if (FAILED(state.reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, mediaType.Get()))) return false;
+
+    Microsoft::WRL::ComPtr<IMFMediaType> actualType;
+    if (FAILED(state.reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actualType))) return false;
+    if (FAILED(MFGetAttributeSize(actualType.Get(), MF_MT_FRAME_SIZE, &state.width, &state.height)) ||
+        state.width == 0 || state.height == 0) return false;
+
+    UINT32 rawStride = 0;
+    if (SUCCEEDED(actualType->GetUINT32(MF_MT_DEFAULT_STRIDE, &rawStride)))
+        state.stride = static_cast<LONG>(rawStride);
+    else
+        state.stride = static_cast<LONG>(state.width * 4u);
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = state.width;
+    desc.Height = state.height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(gDevice->CreateTexture2D(&desc, nullptr, &state.texture))) return false;
+    if (FAILED(gDevice->CreateShaderResourceView(state.texture.Get(), nullptr, &state.shaderView))) return false;
+    return true;
+}
+
+static void UpdateVideoDisplay(VideoDisplayState& state) {
+    if (!state.reader || !state.texture || state.failed) return;
+    DWORD streamIndex = 0, flags = 0;
+    LONGLONG timestamp = 0;
+    Microsoft::WRL::ComPtr<IMFSample> sample;
+    HRESULT hr = state.reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
+                                          &streamIndex, &flags, &timestamp, &sample);
+    if (FAILED(hr)) { state.failed = true; return; }
+    if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
+        PROPVARIANT position;
+        PropVariantInit(&position);
+        position.vt = VT_I8;
+        position.hVal.QuadPart = 0;
+        state.reader->SetCurrentPosition(GUID_NULL, position);
+        PropVariantClear(&position);
+        return;
+    }
+    if (!sample) return;
+
+    Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
+    if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return;
+    BYTE* data = nullptr;
+    DWORD maxLength = 0, currentLength = 0;
+    if (FAILED(buffer->Lock(&data, &maxLength, &currentLength))) return;
+
+    const LONG pitch = std::abs(state.stride);
+    const std::size_t rowBytes = static_cast<std::size_t>(state.width) * 4u;
+    const std::size_t required = static_cast<std::size_t>(pitch) * state.height;
+    if (pitch >= static_cast<LONG>(rowBytes) && currentLength >= required) {
+        std::vector<unsigned char> pixels(rowBytes * state.height);
+        for (UINT y = 0; y < state.height; ++y) {
+            const UINT sourceY = state.stride >= 0 ? y : (state.height - 1u - y);
+            std::memcpy(pixels.data() + static_cast<std::size_t>(y) * rowBytes,
+                        data + static_cast<std::size_t>(sourceY) * static_cast<std::size_t>(pitch),
+                        rowBytes);
+        }
+        gContext->UpdateSubresource(state.texture.Get(), 0, nullptr, pixels.data(),
+                                    static_cast<UINT>(rowBytes), 0);
+    }
+    buffer->Unlock();
+}
+
+static void UpdateVideoDisplays(const ObjectRegistry& registry) {
+    for (const UIObject* object : registry.objects()) {
+        if (!object || object->type != ObjectType::Display || object->videoPath.empty()) continue;
+        const auto key = static_cast<unsigned long long>(object->id.value());
+        VideoDisplayState& state = gVideoDisplays[key];
+        if (state.path != object->videoPath || (!state.reader && !state.failed)) {
+            if (!OpenVideoDisplay(state, object->videoPath)) state.failed = true;
+        }
+        UpdateVideoDisplay(state);
+    }
+}
 
 static void CreateTarget(){
     ID3D11Texture2D* backBuffer=nullptr;
@@ -588,20 +714,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     if(!windowLayout.hasSize){windowLayout.w=std::max(320.0f,maxRight+48.0f);windowLayout.h=std::max(180.0f,maxBottom+72.0f);}
     if(!windowLayout.hasPosition){windowLayout.x=0;windowLayout.y=0;}
 
-    // Import transaction: all parsed widgets are prepared before mutating the registry.
-    ObjectId root=registry.create(windowName,ObjectType::Container);
-    if(UIObject* rootObject=registry.find(root))rootObject->zIndex=0;
-    if(UIObject* object=registry.find(root)){
-        object->shape=ShapeType::RoundedRectangle;object->cornerRadius=0;
-        object->transform.position={windowLayout.x,windowLayout.y};
-        object->transform.setSize({windowLayout.w,windowLayout.h});
-        object->fillColor={0.075f,0.085f,0.115f,0.96f};object->strokeColor={0.24f,0.29f,0.40f,1};object->strokeWidth=1;
-    }
-    int exact=0;int layer=1;
+    // Import only actual source widgets. Do not synthesize an extra AI/root object.
+    int exact=0;int layer=0;
     std::unordered_map<unsigned long long,ObjectId> importedIds;
+    ObjectId firstImported{};
     gConnections.clear();
     for(const auto& w:widgets){
         ObjectId id=registry.create(w.name,w.type);
+        if (!firstImported) firstImported = id;
         if(w.sourceId)importedIds[w.sourceId]=id;
         if(UIObject* object=registry.find(id)){
             object->shape=w.shape;
@@ -623,9 +743,10 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
         }
     }
     for(const auto& edge:sourceConnections){const auto from=importedIds.find(edge.first),to=importedIds.find(edge.second);if(from!=importedIds.end()&&to!=importedIds.end())gConnections.push_back({from->second,to->second});}
-    canvas.selection().select(root);
+    canvas.selection().clear();
+    if (firstImported) canvas.selection().select(firstImported);
     std::ostringstream message;
-    message<<"Recreated '"<<windowName<<"': "<<widgets.size()<<" source elements + 1 root. ";
+    message<<"Recreated '"<<windowName<<"': "<<widgets.size()<<" source elements. ";
     message<<"Exact cursor positions: "<<exact<<"/"<<widgets.size()<<". ";
     message<<(iniMatched?"Matching INI window geometry applied.":"INI ignored for UI geometry (no exact window-title match or no INI).");
     message<<" Unsupported dynamic layout, custom widgets and runtime logic are reported as limitations, not fabricated.";
@@ -722,6 +843,33 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
     char name[256]{};std::snprintf(name,sizeof(name),"%s",object->name.c_str());
     if(ImGui::InputText("Name",name,sizeof(name)))object->name=name;
     ImGui::Separator();
+    if (object->type == ObjectType::Display) {
+        ImGui::Separator();
+        ImGui::Text("Video Display");
+        ImGui::TextDisabled("Silent playback. Audio is never opened.");
+        char videoPath[MAX_PATH]{};
+        std::snprintf(videoPath, sizeof(videoPath), "%s", object->videoPath.c_str());
+        if (ImGui::InputText("Video file", videoPath, sizeof(videoPath)))
+            object->videoPath = videoPath;
+        if (ImGui::Button("Browse video...")) {
+            char selectedPath[MAX_PATH]{};
+            OPENFILENAMEA dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.lpstrFilter = "Video files (*.mp4;*.wmv;*.avi;*.mov;*.mkv)\0*.mp4;*.wmv;*.avi;*.mov;*.mkv\0All files (*.*)\0*.*\0";
+            dialog.lpstrFile = selectedPath;
+            dialog.nMaxFile = MAX_PATH;
+            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+            if (GetOpenFileNameA(&dialog)) {
+                object->videoPath = selectedPath;
+                gVideoDisplays.erase(static_cast<unsigned long long>(object->id.value()));
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear video")) {
+            object->videoPath.clear();
+            gVideoDisplays.erase(static_cast<unsigned long long>(object->id.value()));
+        }
+    }
     if(ImGui::CollapsingHeader("Transform",ImGuiTreeNodeFlags_DefaultOpen)){
         float position[2]={object->transform.position.x,object->transform.position.y};
         if(ImGui::DragFloat2("Position",position,0.5f)){object->transform.position={position[0],position[1]};}
@@ -1021,11 +1169,16 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             const Rect r=object->bounds();
             const Vec2 a=canvas.input().canvasToScreen(r.min),b=canvas.input().canvasToScreen(r.max);
             draw->AddRectFilled({a.x,a.y},{b.x,b.y},IM_COL32(7,9,14,255),object->cornerRadius);
+            const auto video = gVideoDisplays.find(static_cast<unsigned long long>(object->id.value()));
+            if (video != gVideoDisplays.end() && video->second.shaderView) {
+                draw->AddImage((ImTextureID)(intptr_t)video->second.shaderView.Get(), {a.x,a.y}, {b.x,b.y});
+            } else {
+                const char* label = object->videoPath.empty() ? "VIDEO DISPLAY" : "VIDEO UNAVAILABLE";
+                const ImVec2 labelSize=ImGui::CalcTextSize(label);
+                draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
+                              IM_COL32(165,180,205,255),label);
+            }
             draw->AddRect({a.x,a.y},{b.x,b.y},IM_COL32(76,91,115,255),object->cornerRadius,0,1.5f);
-            std::string label=object->videoPath.empty()?"VIDEO DISPLAY":object->videoPath.substr(object->videoPath.find_last_of("\\\\/")==std::string::npos?0:object->videoPath.find_last_of("\\\\/")+1);
-            const ImVec2 labelSize=ImGui::CalcTextSize(label.c_str());
-            draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},IM_COL32(165,180,205,255),label.c_str());
-            draw->AddCircle({(a.x+b.x)*0.5f,(a.y+b.y)*0.5f-24.0f,},13.0f,IM_COL32(100,120,150,220),24,1.5f);
         } else if(object->type==ObjectType::Button){
             const Vec2 center=canvas.input().canvasToScreen(object->bounds().center());
             draw->AddText({center.x-ImGui::CalcTextSize(object->name.c_str()).x*0.5f,center.y-ImGui::GetTextLineHeight()*0.5f},IM_COL32(245,248,255,255),object->name.c_str());
@@ -1159,17 +1312,15 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
     ImGui::StyleColorsDark();
     ImGuiStyle& style=ImGui::GetStyle();style.WindowRounding=6.0f;style.FrameRounding=4.0f;style.GrabRounding=4.0f;style.ItemSpacing={8,6};
     ImGui_ImplWin32_Init(gWindow);ImGui_ImplDX11_Init(gDevice,gContext);
+    const HRESULT mfStartupResult = MFStartup(MF_VERSION, MFSTARTUP_FULL);
 
     ObjectRegistry registry;Canvas canvas(registry);
-    ObjectId first=registry.create("Welcome rectangle");
-    if(UIObject* o=registry.find(first)){o->transform.position={100,100};o->transform.size={220,130};}
-    ObjectId second=registry.create("Accent ellipse");
-    if(UIObject* o=registry.find(second)){o->shape=ShapeType::Ellipse;o->transform.position={390,180};o->transform.size={120,120};o->fillColor={0.95f,0.38f,0.30f,1};}
     bool running=true;
     while(running){
         MSG msg;while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);if(msg.message==WM_QUIT)running=false;}
         if(!running)break;
         ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();
+        if (SUCCEEDED(mfStartupResult)) UpdateVideoDisplays(registry);
         ImGui::SetNextWindowPos({0,0},ImGuiCond_Always);ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
         ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_MenuBar|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
         if(ImGui::BeginMenuBar()){
@@ -1194,6 +1345,8 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         gContext->OMSetRenderTargets(1,&gTarget,nullptr);gContext->ClearRenderTargetView(gTarget,clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());gSwapChain->Present(1,0);
     }
+    gVideoDisplays.clear();
+    if (SUCCEEDED(mfStartupResult)) MFShutdown();
     ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();
     DestroyDevice();DestroyWindow(gWindow);UnregisterClass(wc.lpszClassName,wc.hInstance);
     return 0;
