@@ -28,6 +28,9 @@ struct UIObject {
     bool textCentered{true};
     std::string videoPath;
     bool videoMuted{true};
+    bool displayScriptMode{true};
+    std::string displayScript;
+    std::string displayOutput;
 
     int zIndex{0};
     bool visible{true};
