@@ -458,7 +458,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     std::vector<NexusAIWidget> widgets;
     std::vector<std::string> userIncludes;
     {
-        const std::regex includeExpr(R"inc(^\s*#\s*include\s*"([^"]+)"\s*$)inc",std::regex::multiline);
+        const std::regex includeExpr(R"inc(#\s*include\s*"([^"]+)")inc");
         for(std::sregex_iterator it(source.begin(),source.end(),includeExpr),last;it!=last;++it)
             userIncludes.push_back((*it)[1].str());
     }
