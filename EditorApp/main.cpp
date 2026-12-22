@@ -614,6 +614,35 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
         float degrees=object->transform.rotation*57.2957795f;
         if(ImGui::DragFloat("Rotation", &degrees,0.25f))object->transform.rotation=degrees*0.0174532925f;
     }
+    if (object->type == ObjectType::Text) {
+        const auto key=static_cast<unsigned long long>(object->id.value());
+        ImGui::Separator(); ImGui::Text("Text object");
+        static unsigned long long loadedText=0;
+        static char textBuffer[8192]{};
+        static char scriptBuffer[8192]{};
+        if(loadedText!=key){
+            std::snprintf(textBuffer,sizeof(textBuffer),"%s",object->text.c_str());
+            const auto it=gTextScripts.find(key);
+            std::snprintf(scriptBuffer,sizeof(scriptBuffer),"%s",it==gTextScripts.end()?"":it->second.c_str());
+            loadedText=key;
+        }
+        if(ImGui::InputTextMultiline("Content",textBuffer,sizeof(textBuffer),ImVec2(-1,82),ImGuiInputTextFlags_AllowTabInput))object->text=textBuffer;
+        ImGui::TextDisabled("Script commands: print(\"text\"), set_text(\"text\"), clear()");
+        if(ImGui::InputTextMultiline("Script",scriptBuffer,sizeof(scriptBuffer),ImVec2(-1,105),ImGuiInputTextFlags_AllowTabInput))gTextScripts[key]=scriptBuffer;
+        if(ImGui::Button("Execute script")){
+            std::istringstream lines(gTextScripts[key]); std::string line, output;
+            auto arg=[](const std::string& s){std::string v;auto q=s.find('"');if(q==std::string::npos)return v;bool esc=false;
+                for(std::size_t i=q+1;i<s.size();++i){char c=s[i];if(esc){if(c=='n')v+='\n';else v+=c;esc=false;}else if(c=='\\')esc=true;else if(c=='"')break;else v+=c;}return v;};
+            while(std::getline(lines,line)){const auto p=line.find_first_not_of(" \t");if(p==std::string::npos)continue;line=line.substr(p);
+                if(line.rfind("print(",0)==0){if(!output.empty())output+='\n';output+=arg(line);}
+                else if(line.rfind("set_text(",0)==0){object->text=arg(line);std::snprintf(textBuffer,sizeof(textBuffer),"%s",object->text.c_str());}
+                else if(line=="clear()"){object->text.clear();textBuffer[0]='\0';}
+                else {if(!output.empty())output+='\n';output+="Unknown command: "+line;}}
+            gTextOutputs[key]=output;
+        }
+        ImGui::SameLine(); if(ImGui::Button("Clear output"))gTextOutputs.erase(key);
+        const auto output=gTextOutputs.find(key);if(output!=gTextOutputs.end()){ImGui::TextDisabled("Output");ImGui::TextWrapped("%s",output->second.c_str());}
+    }
     if (object->type == ObjectType::Custom) {
         const auto key = static_cast<unsigned long long>(object->id.value());
         ScriptAsset& script = gScripts[key];
@@ -708,6 +737,12 @@ static void DrawButtonScriptEditor() {
 
 static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Hierarchy");
+    if(ImGui::Button("+ Text")){
+        ObjectId id=registry.create("Text",ObjectType::Text);
+        if(UIObject* o=registry.find(id)){o->text="Text";o->shape=ShapeType::None;o->transform.position={120,120};o->transform.size={180,32};o->fillColor={0.95f,0.96f,1.0f,1.0f};}
+        canvas.selection().select(id);
+    }
+    ImGui::SameLine();
     if(ImGui::Button("+ Button")){
         ObjectId id=registry.create("Button",ObjectType::Button);
         if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=10.0f;o->transform.position={100,100};o->transform.size={150,42};o->fillColor={0.20f,0.42f,0.78f,1};}
@@ -801,11 +836,17 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
     ImGuiDrawListContext renderer(draw);
     canvas.render(renderer);
     for (const UIObject* object : registry.objects()) {
-        if (!object || object->type != ObjectType::Button || !object->visible) continue;
-        const Vec2 center = canvas.input().canvasToScreen(object->bounds().center());
-        draw->AddText({center.x - ImGui::CalcTextSize(object->name.c_str()).x * 0.5f,
-                       center.y - ImGui::GetTextLineHeight() * 0.5f},
-                      IM_COL32(245,248,255,255), object->name.c_str());
+        if (!object || !object->visible) continue;
+        if(object->type==ObjectType::Text){
+            const Vec2 at=canvas.input().canvasToScreen(object->transform.position);
+            const ImU32 color=IM_COL32(static_cast<int>(std::clamp(object->fillColor.r*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.g*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.b*object->opacity,0.0f,1.0f)*255),static_cast<int>(std::clamp(object->fillColor.a*object->opacity,0.0f,1.0f)*255));
+            draw->AddText({at.x,at.y},color,object->text.c_str());
+            const auto result=gTextOutputs.find(static_cast<unsigned long long>(object->id.value()));
+            if(result!=gTextOutputs.end()&&!result->second.empty())draw->AddText({at.x,at.y+ImGui::GetTextLineHeight()+3},IM_COL32(110,220,160,255),result->second.c_str());
+        } else if(object->type==ObjectType::Button){
+            const Vec2 center=canvas.input().canvasToScreen(object->bounds().center());
+            draw->AddText({center.x-ImGui::CalcTextSize(object->name.c_str()).x*0.5f,center.y-ImGui::GetTextLineHeight()*0.5f},IM_COL32(245,248,255,255),object->name.c_str());
+        }
     }
     for(const auto& link:gConnections){
         const UIObject* a=registry.find(link.from);const UIObject* b=registry.find(link.to);
