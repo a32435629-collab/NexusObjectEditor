@@ -398,11 +398,15 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
         if (object->type == ObjectType::Display) {
-            file << "    ImGui::BeginChild(\"Video Display##" << id << "\", ImVec2(" << w << "f, " << h << "f), true);\n";
-            file << "    ImGui::TextDisabled(\"VIDEO DISPLAY\");\n";
-            if (!object->videoPath.empty())
-                file << "    ImGui::TextDisabled(\"" << EscapeCppString(object->videoPath) << "\");\n";
-            file << "    ImGui::EndChild();\n";
+            file << "    ImGui::BeginChild(\"Display##" << id << "\", ImVec2(" << w << "f, " << h << "f), true);\\n";
+            if (object->displayScriptMode) {
+                file << "    ImGui::TextUnformatted(\"" << EscapeCppString(object->displayOutput) << "\");\\n";
+            } else {
+                file << "    ImGui::TextDisabled(\"VIDEO DISPLAY\");\\n";
+                if (!object->videoPath.empty())
+                    file << "    ImGui::TextDisabled(\"" << EscapeCppString(object->videoPath) << "\");\\n";
+            }
+            file << "    ImGui::EndChild();\\n";
         } else if (object->type == ObjectType::Text) {
             file << "    ImGui::TextUnformatted(\"" << EscapeCppString(object->text) << "\");\n";
         } else if (object->type == ObjectType::Button) {
