@@ -583,7 +583,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
-           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<"\n";
+           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<"\n";
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
     out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
@@ -600,7 +600,7 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
         UIObject o; unsigned long long id=0; int type=0,shape=0;
         in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
           >>o.transform.size.x>>o.transform.size.y>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
-          >>o.fillColor.b>>o.fillColor.a>>o.opacity>>o.visible>>o.locked>>std::quoted(o.text);
+          >>o.fillColor.b>>o.fillColor.a>>o.opacity>>o.visible>>o.locked>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a;
         if(!in||type<0||type>static_cast<int>(ObjectType::Button)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
         o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
         o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
