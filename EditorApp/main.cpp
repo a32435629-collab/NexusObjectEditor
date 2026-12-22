@@ -244,7 +244,23 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         const float w = object->transform.size.x;
         const float h = object->transform.size.y;
         file << "    ImGui::SetCursorPos(ImVec2(" << x << "f, " << y << "f));\n";
-        if (object->type == ObjectType::Text) {
+        if (object->type == ObjectType::Display) {
+        ImGui::Separator(); ImGui::Text("Video Display");
+        ImGui::TextDisabled("Video audio is disabled for this display.");
+        char videoPath[MAX_PATH]{};
+        std::snprintf(videoPath,sizeof(videoPath),"%s",object->videoPath.c_str());
+        if(ImGui::InputText("Video file",videoPath,sizeof(videoPath)))object->videoPath=videoPath;
+        if(ImGui::Button("Browse video...")){
+            char selectedPath[MAX_PATH]{};
+            OPENFILENAMEA dialog{};dialog.lStructSize=sizeof(dialog);
+            dialog.lpstrFilter="Video files (*.mp4;*.wmv;*.avi;*.mov;*.mkv)\\0*.mp4;*.wmv;*.avi;*.mov;*.mkv\\0All files (*.*)\\0*.*\\0";
+            dialog.lpstrFile=selectedPath;dialog.nMaxFile=MAX_PATH;dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+            if(GetOpenFileNameA(&dialog))object->videoPath=selectedPath;
+        }
+        ImGui::TextDisabled("Display surface and source path are stored in the project.");
+        ImGui::TextDisabled("Video decoding/playback is not implemented yet.");
+    }
+    if (object->type == ObjectType::Text) {
             file << "    ImGui::TextUnformatted(\"" << EscapeCppString(object->text) << "\");\n";
         } else if (object->type == ObjectType::Button) {
             file << "    if (ImGui::Button(\"" << EscapeCppString(object->name) << "##" << id
@@ -622,14 +638,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 3\n"<<registry.size()<<"\n";
+    out<<"NEXUS_UI 4\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->transform.scale.x<<' '<<o->transform.scale.y<<' '<<o->transform.rotation<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
            <<o->strokeColor.r<<' '<<o->strokeColor.g<<' '<<o->strokeColor.b<<' '<<o->strokeColor.a<<' '<<o->strokeWidth<<' '
-           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<"\n";
+           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<"\n";
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
     out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
@@ -639,7 +655,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
     std::ifstream in(path,std::ios::binary); if(!in)return false;
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||version!=3)return false;
+    if(!in||magic!="NEXUS_UI"||version!=4)return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
@@ -647,8 +663,8 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
         in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
           >>o.transform.size.x>>o.transform.size.y>>o.transform.scale.x>>o.transform.scale.y>>o.transform.rotation>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
           >>o.fillColor.b>>o.fillColor.a>>o.strokeColor.r>>o.strokeColor.g>>o.strokeColor.b>>o.strokeColor.a>>o.strokeWidth
-          >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a>>o.textSize>>o.textCentered;
-        if(!in||type<0||type>static_cast<int>(ObjectType::Button)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
+          >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a>>o.textSize>>o.textCentered>>std::quoted(o.videoPath)>>o.videoMuted;
+        if(!in||type<0||type>static_cast<int>(ObjectType::Display)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
         o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
         o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
     }
@@ -854,6 +870,12 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
         canvas.selection().select(id);
     }
     ImGui::SameLine();
+    if(ImGui::Button("+ Display")){
+        ObjectId id=registry.create("Video Display",ObjectType::Display);
+        if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=8.0f;o->transform.position={140.0f,140.0f};o->transform.size={320.0f,180.0f};o->fillColor={0.025f,0.03f,0.045f,1.0f};o->strokeColor={0.22f,0.26f,0.34f,1.0f};o->strokeWidth=1.0f;o->videoMuted=true;}
+        canvas.selection().select(id);
+    }
+    ImGui::SameLine();
     if(ImGui::Button("+ Button")){
         ObjectId id=registry.create("Button",ObjectType::Button);
         if(UIObject* o=registry.find(id)){o->shape=ShapeType::RoundedRectangle;o->cornerRadius=10.0f;o->transform.position={100,100};o->transform.size={150,42};o->fillColor={0.20f,0.42f,0.78f,1};}
@@ -963,6 +985,15 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             draw->AddText(font,fontSize,{tx,ty},color,object->text.c_str());
             const auto result=gTextOutputs.find(static_cast<unsigned long long>(object->id.value()));
             if(result!=gTextOutputs.end()&&!result->second.empty())draw->AddText(font,fontSize,{tx,ty+textExtent.y+3},IM_COL32(110,220,160,255),result->second.c_str());
+        } else if(object->type==ObjectType::Display){
+            const Rect r=object->bounds();
+            const Vec2 a=canvas.input().canvasToScreen(r.min),b=canvas.input().canvasToScreen(r.max);
+            draw->AddRectFilled({a.x,a.y},{b.x,b.y},IM_COL32(7,9,14,255),object->cornerRadius);
+            draw->AddRect({a.x,a.y},{b.x,b.y},IM_COL32(76,91,115,255),object->cornerRadius,0,1.5f);
+            const char* label=object->videoPath.empty()?"VIDEO DISPLAY":object->videoPath.substr(object->videoPath.find_last_of("\\\\/")==std::string::npos?0:object->videoPath.find_last_of("\\\\/")+1).c_str();
+            const ImVec2 labelSize=ImGui::CalcTextSize(label);
+            draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},IM_COL32(165,180,205,255),label);
+            draw->AddCircle({(a.x+b.x)*0.5f,(a.y+b.y)*0.5f-24.0f,},13.0f,IM_COL32(100,120,150,220),24,1.5f);
         } else if(object->type==ObjectType::Button){
             const Vec2 center=canvas.input().canvasToScreen(object->bounds().center());
             draw->AddText({center.x-ImGui::CalcTextSize(object->name.c_str()).x*0.5f,center.y-ImGui::GetTextLineHeight()*0.5f},IM_COL32(245,248,255,255),object->name.c_str());
