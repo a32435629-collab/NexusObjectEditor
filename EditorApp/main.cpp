@@ -572,6 +572,51 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     report=message.str();return true;
 }
 
+
+static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
+    std::ofstream out(path,std::ios::binary); if(!out)return false;
+    out<<"NEXUS_UI 1\\n"<<registry.size()<<"\\n";
+    for(const UIObject* o:registry.objects()) if(o)
+        out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
+           <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
+           <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->cornerRadius<<' '
+           <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
+           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<"\\n";
+    out<<gTextScripts.size()<<"\\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\\n";
+    out<<gScripts.size()<<"\\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\\n";
+    out<<gButtonScripts.size()<<"\\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\\n";
+    out<<gConnections.size()<<"\\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\\n";
+    return static_cast<bool>(out);
+}
+static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
+    std::ifstream in(path,std::ios::binary); if(!in)return false;
+    std::string magic; int version=0; in>>magic>>version;
+    if(!in||magic!="NEXUS_UI"||version!=1)return false;
+    ObjectRegistry loaded; std::size_t count=0; in>>count;
+    if(count>100000)return false;
+    for(std::size_t i=0;i<count&&in;++i){
+        UIObject o; unsigned long long id=0; int type=0,shape=0;
+        in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
+          >>o.transform.size.x>>o.transform.size.y>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
+          >>o.fillColor.b>>o.fillColor.a>>o.opacity>>o.visible>>o.locked>>std::quoted(o.text);
+        if(!in||type<0||type>static_cast<int>(ObjectType::Button)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
+        o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
+        o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
+    }
+    std::unordered_map<unsigned long long,std::string> textScripts; in>>count;
+    for(std::size_t i=0;i<count&&in;++i){unsigned long long id;std::string s;in>>id>>std::quoted(s);textScripts[id]=std::move(s);}
+    std::unordered_map<unsigned long long,ScriptAsset> scripts;in>>count;
+    for(std::size_t i=0;i<count&&in;++i){unsigned long long id;ScriptAsset s;in>>id>>std::quoted(s.path)>>std::quoted(s.functionName)>>std::quoted(s.source);scripts[id]=std::move(s);}
+    std::unordered_map<unsigned long long,unsigned long long> bindings;in>>count;
+    for(std::size_t i=0;i<count&&in;++i){unsigned long long a,b;in>>a>>b;bindings[a]=b;}
+    std::vector<UIConnection> links;in>>count;
+    for(std::size_t i=0;i<count&&in;++i){unsigned long long a,b;in>>a>>b;links.push_back({ObjectId{a},ObjectId{b}});}
+    if(!in)return false;
+    registry.clear(); for(UIObject* o:loaded.objects())registry.insert(*o);
+    gTextScripts=std::move(textScripts);gScripts=std::move(scripts);gButtonScripts=std::move(bindings);
+    gConnections=std::move(links);gTextOutputs.clear();canvas.selection().clear();return true;
+}
+
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::Begin("UI Builder / C++ Script");
     ImGui::TextDisabled("C++ is the UI source. INI is optional and only applies to an exact matching window title.");
@@ -588,6 +633,18 @@ static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::SameLine();
     if (ImGui::Button("Export UI to .cpp", ImVec2(160,0)))
         gBuilderStatus = SaveGeneratedUIScript(registry,gConnections) ? "C++ UI script saved." : "Save cancelled or failed.";
+    ImGui::SameLine();
+    if(ImGui::Button("Save project")){
+        char path[MAX_PATH]="NexusProject.nui";OPENFILENAMEA d{};d.lStructSize=sizeof(d);
+        d.lpstrFilter="Nexus UI project (*.nui)\\0*.nui\\0All files (*.*)\\0*.*\\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.lpstrDefExt="nui";d.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+        if(GetSaveFileNameA(&d))gBuilderStatus=SaveProjectFile(registry,path)?"Project saved.":"Project save failed.";
+    }
+    ImGui::SameLine();
+    if(ImGui::Button("Load project")){
+        char path[MAX_PATH]{};OPENFILENAMEA d{};d.lStructSize=sizeof(d);
+        d.lpstrFilter="Nexus UI project (*.nui)\\0*.nui\\0All files (*.*)\\0*.*\\0";d.lpstrFile=path;d.nMaxFile=MAX_PATH;d.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+        if(GetOpenFileNameA(&d))gBuilderStatus=LoadProjectFile(registry,canvas,path)?"Project loaded.":"Project load failed or file is invalid.";
+    }
     ImGui::SameLine();
     if (ImGui::Button("Clear connections")) { gConnections.clear(); gConnectSource={}; gConnectMode=false; }
     if (!gBuilderStatus.empty()) ImGui::TextWrapped("%s",gBuilderStatus.c_str());
