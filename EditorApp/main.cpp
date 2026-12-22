@@ -20,6 +20,7 @@
 #include <regex>
 #include <map>
 #include <cstring>
+#include <chrono>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -171,6 +172,8 @@ struct VideoDisplayState {
     UINT width = 0;
     UINT height = 0;
     LONG stride = 0;
+    std::chrono::milliseconds frameInterval{33};
+    std::chrono::steady_clock::time_point nextFrame{};
     bool failed = false;
 };
 static std::unordered_map<unsigned long long, VideoDisplayState> gVideoDisplays;
@@ -181,6 +184,8 @@ static void ResetVideoDisplay(VideoDisplayState& state) {
     state.reader.Reset();
     state.width = state.height = 0;
     state.stride = 0;
+    state.frameInterval = std::chrono::milliseconds(33);
+    state.nextFrame = {};
     state.failed = false;
 }
 
@@ -212,6 +217,14 @@ static bool OpenVideoDisplay(VideoDisplayState& state, const std::string& path) 
     if (FAILED(MFGetAttributeSize(actualType.Get(), MF_MT_FRAME_SIZE, &state.width, &state.height)) ||
         state.width == 0 || state.height == 0) return false;
 
+    UINT32 rateNumerator = 0, rateDenominator = 0;
+    if (SUCCEEDED(MFGetAttributeRatio(actualType.Get(), MF_MT_FRAME_RATE, &rateNumerator, &rateDenominator)) &&
+        rateNumerator > 0 && rateDenominator > 0) {
+        const auto frameMs = static_cast<long long>(std::llround(
+            1000.0 * static_cast<double>(rateDenominator) / static_cast<double>(rateNumerator)));
+        state.frameInterval = std::chrono::milliseconds(std::max(1LL, frameMs));
+    }
+
     UINT32 rawStride = 0;
     if (SUCCEEDED(actualType->GetUINT32(MF_MT_DEFAULT_STRIDE, &rawStride)))
         state.stride = static_cast<LONG>(rawStride);
@@ -234,6 +247,9 @@ static bool OpenVideoDisplay(VideoDisplayState& state, const std::string& path) 
 
 static void UpdateVideoDisplay(VideoDisplayState& state) {
     if (!state.reader || !state.texture || state.failed) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (state.nextFrame.time_since_epoch().count() != 0 && now < state.nextFrame) return;
+    state.nextFrame = now + state.frameInterval;
     DWORD streamIndex = 0, flags = 0;
     LONGLONG timestamp = 0;
     Microsoft::WRL::ComPtr<IMFSample> sample;
