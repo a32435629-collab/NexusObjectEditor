@@ -25,7 +25,7 @@ if(WIN32 AND NEXUS_EDITOR_BUILD_APP)
     )
     target_link_libraries(NexusObjectEditorImGui PUBLIC
         NexusObjectEditor::Canvas
-        d3d11 dxgi comdlg32
+        d3d11 dxgi comdlg32 mfplat mfreadwrite mfuuid ole32
     )
     target_compile_features(NexusObjectEditorImGui PUBLIC cxx_std_17)
 
@@ -35,7 +35,7 @@ if(WIN32 AND NEXUS_EDITOR_BUILD_APP)
         NexusObjectEditor::Canvas
         NexusObjectEditor::Core
         NexusObjectEditor::Gizmo
-        d3d11 dxgi comdlg32
+        d3d11 dxgi comdlg32 mfplat mfreadwrite mfuuid ole32
     )
     target_compile_features(NexusObjectEditorApp PRIVATE cxx_std_17)
 endif()
