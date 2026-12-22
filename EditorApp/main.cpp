@@ -885,7 +885,7 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
             if (ImGui::InputTextMultiline("Output script", displayScriptBuffer, sizeof(displayScriptBuffer), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput))
                 object->displayScript = displayScriptBuffer;
             if (ImGui::Button("Run display script")) {
-                object->displayScript = buffer;
+                object->displayScript = displayScriptBuffer;
                 std::istringstream lines(object->displayScript);
                 std::string line, output;
                 auto argument = [](const std::string& value) {
