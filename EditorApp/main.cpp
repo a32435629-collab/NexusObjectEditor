@@ -478,7 +478,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
         if(depth!=0)break;
         const std::string args=source.substr(open+1,close-open-2);
         if(token=="Text"||token=="TextWrapped"||token=="TextDisabled"||token=="LabelText"){
-            NexusAIWidget w; w.type=ObjectType::Text; w.shape=ShapeType::None; w.name="Text";
+            NexusAIWidget w; w.type=ObjectType::Text; w.shape=ShapeType::RoundedRectangle; w.radius=5.0f; w.name="Text";
             w.text=NexusAIStringArg(args); if(w.text.empty())w.text=token;
             w.w=std::max(80.0f,static_cast<float>(w.text.size())*8.0f);w.h=24.0f;
             w.explicitPosition=cursorKnown;w.x=cursorKnown?cursorX:flowX;w.y=cursorKnown?cursorY:flowY;
@@ -798,7 +798,7 @@ static void DrawHierarchy(ObjectRegistry& registry,Canvas& canvas){
     ImGui::Begin("Hierarchy");
     if(ImGui::Button("+ Text")){
         ObjectId id=registry.create("Text",ObjectType::Text);
-        if(UIObject* o=registry.find(id)){o->text="Text";o->shape=ShapeType::None;o->transform.position={120,120};o->transform.size={180,32};o->fillColor={0.95f,0.96f,1.0f,1.0f};}
+        if(UIObject* o=registry.find(id)){o->text="Text";o->shape=ShapeType::RoundedRectangle;o->cornerRadius=6.0f;o->transform.position={120,120};o->transform.size={180,32};o->fillColor={0.12f,0.14f,0.19f,0.0f};}
         canvas.selection().select(id);
     }
     ImGui::SameLine();
