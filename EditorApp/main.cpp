@@ -192,8 +192,11 @@ static bool OpenVideoDisplay(VideoDisplayState& state, const std::string& path) 
     Microsoft::WRL::ComPtr<IMFAttributes> attributes;
     if (FAILED(MFCreateAttributes(&attributes, 2))) return false;
     if (FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE))) return false;
-    const std::wstring widePath(path.begin(), path.end());
-    if (FAILED(MFCreateSourceReaderFromURL(widePath.c_str(), attributes.Get(), &state.reader))) return false;
+    const int wideLength = MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, nullptr, 0);
+    if (wideLength <= 0) return false;
+    std::vector<wchar_t> widePath(static_cast<std::size_t>(wideLength));
+    if (MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, widePath.data(), wideLength) <= 0) return false;
+    if (FAILED(MFCreateSourceReaderFromURL(widePath.data(), attributes.Get(), &state.reader))) return false;
 
     state.reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
     if (FAILED(state.reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE))) return false;
@@ -1312,6 +1315,8 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
     ImGui::StyleColorsDark();
     ImGuiStyle& style=ImGui::GetStyle();style.WindowRounding=6.0f;style.FrameRounding=4.0f;style.GrabRounding=4.0f;style.ItemSpacing={8,6};
     ImGui_ImplWin32_Init(gWindow);ImGui_ImplDX11_Init(gDevice,gContext);
+    const HRESULT comStartupResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool comInitialized = SUCCEEDED(comStartupResult);
     const HRESULT mfStartupResult = MFStartup(MF_VERSION, MFSTARTUP_FULL);
 
     ObjectRegistry registry;Canvas canvas(registry);
@@ -1347,6 +1352,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
     }
     gVideoDisplays.clear();
     if (SUCCEEDED(mfStartupResult)) MFShutdown();
+    if (comInitialized) CoUninitialize();
     ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();
     DestroyDevice();DestroyWindow(gWindow);UnregisterClass(wc.lpszClassName,wc.hInstance);
     return 0;
