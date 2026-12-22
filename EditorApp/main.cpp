@@ -292,7 +292,7 @@ static void UpdateVideoDisplay(VideoDisplayState& state) {
 
 static void UpdateVideoDisplays(const ObjectRegistry& registry) {
     for (const UIObject* object : registry.objects()) {
-        if (!object || object->type != ObjectType::Display || object->videoPath.empty()) continue;
+        if (!object || object->type != ObjectType::Display || object->displayScriptMode || object->videoPath.empty()) continue;
         const auto key = static_cast<unsigned long long>(object->id.value());
         VideoDisplayState& state = gVideoDisplays[key];
         if (state.path != object->videoPath || (!state.reader && !state.failed)) {
@@ -775,14 +775,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 4\n"<<registry.size()<<"\n";
+    out<<"NEXUS_UI 5\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->transform.scale.x<<' '<<o->transform.scale.y<<' '<<o->transform.rotation<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
            <<o->strokeColor.r<<' '<<o->strokeColor.g<<' '<<o->strokeColor.b<<' '<<o->strokeColor.a<<' '<<o->strokeWidth<<' '
-           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<o->textSize<<' '<<o->textCentered<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<"\n";
+           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<' '<<o->textSize<<' '<<o->textCentered<<' '<<std::quoted(o->videoPath)<<' '<<o->videoMuted<<' '<<o->displayScriptMode<<' '<<std::quoted(o->displayScript)<<' '<<std::quoted(o->displayOutput)<<"\n";
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";    out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
     out<<gConnections.size()<<"\n"; for(const auto& e:gConnections)out<<e.from.value()<<' '<<e.to.value()<<"\n";
@@ -791,7 +791,7 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
     std::ifstream in(path,std::ios::binary); if(!in)return false;
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||version!=4)return false;
+    if(!in||magic!="NEXUS_UI"||(version!=4&&version!=5))return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
@@ -800,6 +800,7 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
           >>o.transform.size.x>>o.transform.size.y>>o.transform.scale.x>>o.transform.scale.y>>o.transform.rotation>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
           >>o.fillColor.b>>o.fillColor.a>>o.strokeColor.r>>o.strokeColor.g>>o.strokeColor.b>>o.strokeColor.a>>o.strokeWidth
           >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a>>o.textSize>>o.textCentered>>std::quoted(o.videoPath)>>o.videoMuted;
+        if (in && version >= 5) in >> o.displayScriptMode >> std::quoted(o.displayScript) >> std::quoted(o.displayOutput);
         if(!in||type<0||type>static_cast<int>(ObjectType::Display)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
         o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
         o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
@@ -815,7 +816,7 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
     if(!in)return false;
     registry.clear(); for(UIObject* o:loaded.objects())registry.insert(*o);
     gTextScripts=std::move(textScripts);gScripts=std::move(scripts);gButtonScripts=std::move(bindings);
-    gConnections=std::move(links);gTextOutputs.clear();canvas.selection().clear();return true;
+    gConnections=std::move(links);gTextOutputs.clear();gVideoDisplays.clear();canvas.selection().clear();return true;
 }
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
@@ -863,30 +864,90 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
     if(ImGui::InputText("Name",name,sizeof(name)))object->name=name;
     ImGui::Separator();
     if (object->type == ObjectType::Display) {
+        const auto key = static_cast<unsigned long long>(object->id.value());
         ImGui::Separator();
-        ImGui::Text("Video Display");
-        ImGui::TextDisabled("Silent playback. Audio is never opened.");
-        char videoPath[MAX_PATH]{};
-        std::snprintf(videoPath, sizeof(videoPath), "%s", object->videoPath.c_str());
-        if (ImGui::InputText("Video file", videoPath, sizeof(videoPath)))
-            object->videoPath = videoPath;
-        if (ImGui::Button("Browse video...")) {
-            char selectedPath[MAX_PATH]{};
-            OPENFILENAMEA dialog{};
-            dialog.lStructSize = sizeof(dialog);
-            dialog.lpstrFilter = "Video files (*.mp4;*.wmv;*.avi;*.mov;*.mkv)\0*.mp4;*.wmv;*.avi;*.mov;*.mkv\0All files (*.*)\0*.*\0";
-            dialog.lpstrFile = selectedPath;
-            dialog.nMaxFile = MAX_PATH;
-            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-            if (GetOpenFileNameA(&dialog)) {
-                object->videoPath = selectedPath;
-                gVideoDisplays.erase(static_cast<unsigned long long>(object->id.value()));
-            }
+        ImGui::Text("Display");
+        int mode = object->displayScriptMode ? 0 : 1;
+        const char* modes[] = {"Script output", "Video file"};
+        if (ImGui::Combo("Display mode", &mode, modes, IM_ARRAYSIZE(modes))) {
+            object->displayScriptMode = (mode == 0);
+            gVideoDisplays.erase(key);
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Clear video")) {
-            object->videoPath.clear();
-            gVideoDisplays.erase(static_cast<unsigned long long>(object->id.value()));
+
+        if (object->displayScriptMode) {
+            static std::unordered_map<unsigned long long, std::string> scriptBuffers;
+            std::string& buffer = scriptBuffers[key];
+            if (ImGui::IsWindowAppearing() || buffer.empty()) buffer = object->displayScript;
+            char edit[8192]{};
+            std::snprintf(edit, sizeof(edit), "%s", buffer.c_str());
+            ImGui::TextDisabled("Commands: print(\"text\"), clear()");
+            if (ImGui::InputTextMultiline("Output script", edit, sizeof(edit), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput)) {
+                buffer = edit;
+                object->displayScript = buffer;
+            }
+            if (ImGui::Button("Run display script")) {
+                object->displayScript = buffer;
+                std::istringstream lines(object->displayScript);
+                std::string line, output;
+                auto argument = [](const std::string& value) {
+                    std::string result;
+                    const auto quote = value.find('"');
+                    if (quote == std::string::npos) return result;
+                    bool escaped = false;
+                    for (std::size_t i = quote + 1; i < value.size(); ++i) {
+                        const char c = value[i];
+                        if (escaped) { if (c == 'n') result += '\n'; else result += c; escaped = false; }
+                        else if (c == '\\') escaped = true;
+                        else if (c == '"') break;
+                        else result += c;
+                    }
+                    return result;
+                };
+                while (std::getline(lines, line)) {
+                    const auto first = line.find_first_not_of(" \t\r");
+                    if (first == std::string::npos) continue;
+                    line = line.substr(first);
+                    if (line.rfind("print(", 0) == 0) {
+                        if (!output.empty()) output += '\n';
+                        output += argument(line);
+                    } else if (line == "clear()") {
+                        output.clear();
+                    } else {
+                        if (!output.empty()) output += '\n';
+                        output += "Unknown command: " + line;
+                    }
+                }
+                object->displayOutput = output;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear output")) object->displayOutput.clear();
+            ImGui::TextDisabled("Preview output:");
+            ImGui::TextWrapped("%s", object->displayOutput.c_str());
+        } else {
+            ImGui::TextDisabled("Video is played silently. Audio is not opened.");
+            char videoPath[2048]{};
+            std::snprintf(videoPath, sizeof(videoPath), "%s", object->videoPath.c_str());
+            if (ImGui::InputText("Video path", videoPath, sizeof(videoPath)))
+                object->videoPath = videoPath;
+            if (ImGui::Button("Browse video...")) {
+                char selectedPath[MAX_PATH]{};
+                OPENFILENAMEA dialog{};
+                dialog.lStructSize = sizeof(dialog);
+                dialog.lpstrFilter = "Video files (*.mp4;*.wmv;*.avi;*.mov;*.mkv)\0*.mp4;*.wmv;*.avi;*.mov;*.mkv\0All files (*.*)\0*.*\0";
+                dialog.lpstrFile = selectedPath;
+                dialog.nMaxFile = MAX_PATH;
+                dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+                if (GetOpenFileNameA(&dialog)) {
+                    object->videoPath = selectedPath;
+                    gVideoDisplays.erase(key);
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear video")) {
+                object->videoPath.clear();
+                gVideoDisplays.erase(key);
+            }
+            ImGui::TextWrapped("Path: %s", object->videoPath.empty() ? "(not set)" : object->videoPath.c_str());
         }
     }
     if(ImGui::CollapsingHeader("Transform",ImGuiTreeNodeFlags_DefaultOpen)){
@@ -1188,14 +1249,28 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             const Rect r=object->bounds();
             const Vec2 a=canvas.input().canvasToScreen(r.min),b=canvas.input().canvasToScreen(r.max);
             draw->AddRectFilled({a.x,a.y},{b.x,b.y},IM_COL32(7,9,14,255),object->cornerRadius);
-            const auto video = gVideoDisplays.find(static_cast<unsigned long long>(object->id.value()));
-            if (video != gVideoDisplays.end() && video->second.shaderView) {
-                draw->AddImage((ImTextureID)(intptr_t)video->second.shaderView.Get(), {a.x,a.y}, {b.x,b.y});
+            if (object->displayScriptMode) {
+                const std::string& output = object->displayOutput;
+                if (output.empty()) {
+                    const char* label = "SCRIPT OUTPUT";
+                    const ImVec2 labelSize = ImGui::CalcTextSize(label);
+                    draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
+                                  IM_COL32(145,160,185,255),label);
+                } else {
+                    draw->PushClipRect({a.x+6.0f,a.y+6.0f},{b.x-6.0f,b.y-6.0f},true);
+                    draw->AddText({a.x+12.0f,a.y+12.0f},IM_COL32(235,240,250,255),output.c_str());
+                    draw->PopClipRect();
+                }
             } else {
-                const char* label = object->videoPath.empty() ? "VIDEO DISPLAY" : "VIDEO UNAVAILABLE";
-                const ImVec2 labelSize=ImGui::CalcTextSize(label);
-                draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
-                              IM_COL32(165,180,205,255),label);
+                const auto video = gVideoDisplays.find(static_cast<unsigned long long>(object->id.value()));
+                if (video != gVideoDisplays.end() && video->second.shaderView) {
+                    draw->AddImage((ImTextureID)(intptr_t)video->second.shaderView.Get(), {a.x,a.y}, {b.x,b.y});
+                } else {
+                    const char* label = object->videoPath.empty() ? "VIDEO DISPLAY" : "VIDEO UNAVAILABLE";
+                    const ImVec2 labelSize=ImGui::CalcTextSize(label);
+                    draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
+                                  IM_COL32(165,180,205,255),label);
+                }
             }
             draw->AddRect({a.x,a.y},{b.x,b.y},IM_COL32(76,91,115,255),object->cornerRadius,0,1.5f);
         } else if(object->type==ObjectType::Button){
