@@ -577,13 +577,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 
 static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
     std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 1\n"<<registry.size()<<"\n";
+    out<<"NEXUS_UI 2\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
         out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
-           <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->cornerRadius<<' '
+           <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->transform.scale.x<<' '<<o->transform.scale.y<<' '<<o->transform.rotation<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
-           <<o->opacity<<' '<<o->visible<<' '<<o->locked<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<"\n";
+           <<o->strokeColor.r<<' '<<o->strokeColor.g<<' '<<o->strokeColor.b<<' '<<o->strokeColor.a<<' '<<o->strokeWidth<<' '
+           <<o->opacity<<' '<<o->zIndex<<' '<<o->visible<<' '<<o->locked<<' '<<o->enabled<<' '<<std::quoted(o->text)<<' '<<o->textColor.r<<' '<<o->textColor.g<<' '<<o->textColor.b<<' '<<o->textColor.a<<"\n";
     out<<gTextScripts.size()<<"\n"; for(const auto& e:gTextScripts)out<<e.first<<' '<<std::quoted(e.second)<<"\n";
     out<<gScripts.size()<<"\n"; for(const auto& e:gScripts)out<<e.first<<' '<<std::quoted(e.second.path)<<' '<<std::quoted(e.second.functionName)<<' '<<std::quoted(e.second.source)<<"\n";
     out<<gButtonScripts.size()<<"\n"; for(const auto& e:gButtonScripts)out<<e.first<<' '<<e.second<<"\n";
@@ -593,14 +594,15 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const char* path) {
 static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
     std::ifstream in(path,std::ios::binary); if(!in)return false;
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||version!=1)return false;
+    if(!in||magic!="NEXUS_UI"||version!=2)return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
         UIObject o; unsigned long long id=0; int type=0,shape=0;
         in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
-          >>o.transform.size.x>>o.transform.size.y>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
-          >>o.fillColor.b>>o.fillColor.a>>o.opacity>>o.visible>>o.locked>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a;
+          >>o.transform.size.x>>o.transform.size.y>>o.transform.scale.x>>o.transform.scale.y>>o.transform.rotation>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
+          >>o.fillColor.b>>o.fillColor.a>>o.strokeColor.r>>o.strokeColor.g>>o.strokeColor.b>>o.strokeColor.a>>o.strokeWidth
+          >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a;
         if(!in||type<0||type>static_cast<int>(ObjectType::Button)||shape<0||shape>static_cast<int>(ShapeType::Polygon))return false;
         o.id=ObjectId{id};o.type=static_cast<ObjectType>(type);o.shape=static_cast<ShapeType>(shape);
         o.transform.setSize(o.transform.size); loaded.insert(std::move(o));
