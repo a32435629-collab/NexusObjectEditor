@@ -26,6 +26,8 @@ struct UIObject {
     Color textColor{0.95f, 0.96f, 1.0f, 1.0f};
     float textSize{18.0f};
     bool textCentered{true};
+    std::string videoPath;
+    bool videoMuted{true};
 
     int zIndex{0};
     bool visible{true};
