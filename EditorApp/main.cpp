@@ -51,6 +51,8 @@ static std::string gBuilderStatus;
 struct ScriptAsset { std::string path; std::string functionName = "OnClick"; std::string source; };
 static std::unordered_map<unsigned long long, ScriptAsset> gScripts;
 static std::unordered_map<unsigned long long, unsigned long long> gButtonScripts;
+static std::unordered_map<unsigned long long, std::string> gTextScripts;
+static std::unordered_map<unsigned long long, std::string> gTextOutputs;
 static unsigned long long gEditingScript = 0;
 static bool gOpenScriptEditor = false;
 
@@ -105,6 +107,8 @@ static void RemoveObjectReferences(ObjectId id) {
     const auto key = static_cast<unsigned long long>(id.value());
     gScripts.erase(key);
     gButtonScripts.erase(key);
+    gTextScripts.erase(key);
+    gTextOutputs.erase(key);
     for (auto it = gButtonScripts.begin(); it != gButtonScripts.end();) {
         if (it->second == key) it = gButtonScripts.erase(it); else ++it;
     }
@@ -400,6 +404,7 @@ struct NexusAIWidget {
     ShapeType shape=ShapeType::Rectangle;
     float x=0,y=0,w=120,h=32,radius=0;
     Color fill{0.13f,0.15f,0.20f,1};
+    std::string text;
     std::size_t order=0;
     bool explicitPosition=false;
 };
@@ -470,6 +475,14 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
         }
         if(depth!=0)break;
         const std::string args=source.substr(open+1,close-open-2);
+        if(token=="Text"||token=="TextWrapped"||token=="TextDisabled"||token=="LabelText"){
+            NexusAIWidget w; w.type=ObjectType::Text; w.shape=ShapeType::None; w.name="Text";
+            w.text=NexusAIStringArg(args); if(w.text.empty())w.text=token;
+            w.w=std::max(80.0f,static_cast<float>(w.text.size())*8.0f);w.h=24.0f;
+            w.explicitPosition=cursorKnown;w.x=cursorKnown?cursorX:flowX;w.y=cursorKnown?cursorY:flowY;
+            if(!cursorKnown){if(flowX+w.w>900.0f){flowX=18.0f;flowY+=rowHeight+8.0f;rowHeight=0.0f;}w.x=flowX;w.y=flowY;flowX+=w.w+8.0f;rowHeight=std::max(rowHeight,w.h);}
+            widgets.push_back(std::move(w));cursorKnown=false;pos=close;continue;
+        }
         if(token=="SetCursorPos"){
             float x=0,y=0;if(NexusAIFindVec2(args,x,y)){cursorX=x;cursorY=y;cursorKnown=true;}
             pos=close;continue;
@@ -541,6 +554,7 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
         ObjectId id=registry.create(w.name,w.type);
         if(UIObject* object=registry.find(id)){
             object->shape=w.shape;
+            if(w.type==ObjectType::Text)object->text=w.text;
             object->cornerRadius=w.radius;
             object->transform.position={windowLayout.x+w.x,windowLayout.y+w.y};
             object->transform.setSize({w.w,w.h});
