@@ -15,6 +15,7 @@ struct UIObject {
 
     ObjectType type{ObjectType::Shape};
     ShapeType shape{ShapeType::Rectangle};
+    int materialId{-1};
     Transform transform{};
 
     Color fillColor{0.25f, 0.55f, 0.95f, 1.0f};
