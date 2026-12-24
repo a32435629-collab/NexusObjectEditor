@@ -334,7 +334,7 @@ static void UpdateNowPlayingDisplays(const ObjectRegistry& registry) {
         if (!object || object->type != ObjectType::Display || !object->displayScriptMode) continue;
         if (object->displayScript.find("now_playing()") != std::string::npos) {
             const_cast<UIObject*>(object)->displayOutput =
-                gNowPlayingTitle.empty() ? "Nothing is playing" : gNowPlayingTitle;
+                gNowPlayingTitle;
         }
     }
 }
@@ -1046,7 +1046,7 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
                     } else if (line == "clear()") {
                         output.clear();
                     } else if (line == "now_playing()") {
-                        output = gNowPlayingTitle.empty() ? "Nothing is playing" : gNowPlayingTitle;
+                        output = gNowPlayingTitle;
                     } else {
                         if (!output.empty()) output += '\n';
                         output += "Unknown command: " + line;
@@ -1399,14 +1399,16 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
             draw->AddRectFilled({a.x,a.y},{b.x,b.y},IM_COL32(7,9,14,255),object->cornerRadius);
             if (object->displayScriptMode) {
                 const std::string& output = object->displayOutput;
+                const bool isNowPlaying = object->displayScript.find("now_playing()") != std::string::npos;
                 if (output.empty()) {
-                    const char* label = "SCRIPT OUTPUT";
-                    const ImVec2 labelSize = ImGui::CalcTextSize(label);
-                    draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
-                                  IM_COL32(145,160,185,255),label);
+                    if (!isNowPlaying) {
+                        const char* label = "SCRIPT OUTPUT";
+                        const ImVec2 labelSize = ImGui::CalcTextSize(label);
+                        draw->AddText({(a.x+b.x-labelSize.x)*0.5f,(a.y+b.y-labelSize.y)*0.5f},
+                                      IM_COL32(145,160,185,255),label);
+                    }
                 } else {
                     draw->PushClipRect({a.x+6.0f,a.y+6.0f},{b.x-6.0f,b.y-6.0f},true);
-                    const bool isNowPlaying = object->displayScript.find("now_playing()") != std::string::npos;
                     if (isNowPlaying) {
                         const unsigned long long id = static_cast<unsigned long long>(object->id.value());
                         const ImVec2 extent = ImGui::CalcTextSize(output.c_str());
@@ -1570,7 +1572,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
     ImGui_ImplWin32_Init(gWindow);ImGui_ImplDX11_Init(gDevice,gContext);
     bool comInitialized = false;
     try {
-        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
         comInitialized = true;
     } catch (const winrt::hresult_error&) {
         comInitialized = false;
