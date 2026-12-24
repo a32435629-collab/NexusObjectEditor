@@ -26,6 +26,9 @@
 #include <mfreadwrite.h>
 #include <propvarutil.h>
 #include <wrl/client.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Media.Control.h>
+#include <winrt/base.h>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -62,6 +65,10 @@ static std::unordered_map<unsigned long long, std::string> gTextScripts;
 static std::unordered_map<unsigned long long, std::string> gTextOutputs;
 static unsigned long long gLoadedDisplayScript = 0;
 static char gDisplayScriptBuffer[8192]{};
+static std::string gNowPlayingTitle;
+static std::chrono::steady_clock::time_point gNextMediaPoll{};
+static winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager gMediaSessionManager{nullptr};
+static std::unordered_map<unsigned long long, float> gDisplayMarqueeOffsets;
 static unsigned long long gEditingScript = 0;
 static bool gOpenScriptEditor = false;
 
@@ -291,6 +298,45 @@ static void UpdateVideoDisplay(VideoDisplayState& state) {
                                     static_cast<UINT>(rowBytes), 0);
     }
     buffer->Unlock();
+}
+
+static void UpdateNowPlayingTitle() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < gNextMediaPoll) return;
+    gNextMediaPoll = now + std::chrono::milliseconds(750);
+    try {
+        if (!gMediaSessionManager) {
+            gMediaSessionManager =
+                winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+        }
+        const auto session = gMediaSessionManager.GetCurrentSession();
+        if (!session) { gNowPlayingTitle.clear(); return; }
+        const auto playback = session.GetPlaybackInfo();
+        using PlaybackStatus = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+        if (playback.PlaybackStatus() != PlaybackStatus::Playing) {
+            gNowPlayingTitle.clear();
+            return;
+        }
+        const auto properties = session.TryGetMediaPropertiesAsync().get();
+        gNowPlayingTitle = winrt::to_string(properties.Title());
+    } catch (const winrt::hresult_error&) {
+        gNowPlayingTitle.clear();
+        gMediaSessionManager = nullptr;
+    } catch (...) {
+        gNowPlayingTitle.clear();
+        gMediaSessionManager = nullptr;
+    }
+}
+
+static void UpdateNowPlayingDisplays(const ObjectRegistry& registry) {
+    UpdateNowPlayingTitle();
+    for (const UIObject* object : registry.objects()) {
+        if (!object || object->type != ObjectType::Display || !object->displayScriptMode) continue;
+        if (object->displayScript.find("now_playing()") != std::string::npos) {
+            const_cast<UIObject*>(object)->displayOutput =
+                gNowPlayingTitle.empty() ? "Nothing is playing" : gNowPlayingTitle;
+        }
+    }
 }
 
 static void UpdateVideoDisplays(const ObjectRegistry& registry) {
@@ -969,7 +1015,7 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
                 std::snprintf(gDisplayScriptBuffer, sizeof(gDisplayScriptBuffer), "%s", object->displayScript.c_str());
                 gLoadedDisplayScript = key;
             }
-            ImGui::TextDisabled("Commands: print(\"text\"), clear()");
+            ImGui::TextDisabled("Commands: print(\"text\"), clear(), now_playing()");
             if (ImGui::InputTextMultiline("Output script", gDisplayScriptBuffer, sizeof(gDisplayScriptBuffer), ImVec2(-1, 130), ImGuiInputTextFlags_AllowTabInput))
                 object->displayScript = gDisplayScriptBuffer;
             if (ImGui::Button("Run display script")) {
@@ -999,6 +1045,8 @@ static void DrawInspector(ObjectRegistry& registry,Canvas& canvas){
                         output += argument(line);
                     } else if (line == "clear()") {
                         output.clear();
+                    } else if (line == "now_playing()") {
+                        output = gNowPlayingTitle.empty() ? "Nothing is playing" : gNowPlayingTitle;
                     } else {
                         if (!output.empty()) output += '\n';
                         output += "Unknown command: " + line;
@@ -1358,7 +1406,21 @@ static void DrawCanvas(ObjectRegistry& registry,Canvas& canvas){
                                   IM_COL32(145,160,185,255),label);
                 } else {
                     draw->PushClipRect({a.x+6.0f,a.y+6.0f},{b.x-6.0f,b.y-6.0f},true);
-                    draw->AddText({a.x+12.0f,a.y+12.0f},IM_COL32(235,240,250,255),output.c_str());
+                    const bool isNowPlaying = object->displayScript.find("now_playing()") != std::string::npos;
+                    if (isNowPlaying) {
+                        const unsigned long long id = static_cast<unsigned long long>(object->id.value());
+                        const ImVec2 extent = ImGui::CalcTextSize(output.c_str());
+                        float& offset = gDisplayMarqueeOffsets[id];
+                        offset += 42.0f * ImGui::GetIO().DeltaTime;
+                        const float cycle = std::max(1.0f, extent.x + 48.0f);
+                        while (offset >= cycle) offset -= cycle;
+                        const float startX = a.x + 12.0f - offset;
+                        for (float x = startX; x < b.x - 6.0f; x += cycle)
+                            draw->AddText({x, a.y + (b.y-a.y-ImGui::GetTextLineHeight())*0.5f},
+                                          IM_COL32(235,240,250,255), output.c_str());
+                    } else {
+                        draw->AddText({a.x+12.0f,a.y+12.0f},IM_COL32(235,240,250,255),output.c_str());
+                    }
                     draw->PopClipRect();
                 }
             } else {
@@ -1506,8 +1568,13 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
     ImGui::StyleColorsDark();
     ImGuiStyle& style=ImGui::GetStyle();style.WindowRounding=6.0f;style.FrameRounding=4.0f;style.GrabRounding=4.0f;style.ItemSpacing={8,6};
     ImGui_ImplWin32_Init(gWindow);ImGui_ImplDX11_Init(gDevice,gContext);
-    const HRESULT comStartupResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const bool comInitialized = SUCCEEDED(comStartupResult);
+    bool comInitialized = false;
+    try {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        comInitialized = true;
+    } catch (const winrt::hresult_error&) {
+        comInitialized = false;
+    }
     const HRESULT mfStartupResult = MFStartup(MF_VERSION, MFSTARTUP_FULL);
 
     ObjectRegistry registry;Canvas canvas(registry);
@@ -1516,6 +1583,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         MSG msg;while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);if(msg.message==WM_QUIT)running=false;}
         if(!running)break;
         ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();
+        UpdateNowPlayingDisplays(registry);
         if (SUCCEEDED(mfStartupResult)) UpdateVideoDisplays(registry);
         ImGui::SetNextWindowPos({0,0},ImGuiCond_Always);ImGui::SetNextWindowSize(io.DisplaySize,ImGuiCond_Always);
         ImGui::Begin("Nexus Workspace",nullptr,ImGuiWindowFlags_MenuBar|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus);
@@ -1542,8 +1610,9 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());gSwapChain->Present(1,0);
     }
     gVideoDisplays.clear();
+    gMediaSessionManager = nullptr;
     if (SUCCEEDED(mfStartupResult)) MFShutdown();
-    if (comInitialized) CoUninitialize();
+    if (comInitialized) winrt::uninit_apartment();
     ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();
     DestroyDevice();DestroyWindow(gWindow);UnregisterClass(wc.lpszClassName,wc.hInstance);
     return 0;
