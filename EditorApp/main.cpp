@@ -349,11 +349,25 @@ static LRESULT WINAPI WndProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam){
 
 static std::string EscapeCppString(const std::string& value) {
     std::string out;
-    for (char c : value) {
-        if (c == '\\' || c == '"') out += '\\';
-        if (c == '\n') out += "\n";
-        else if (c == '\r') out += "\\r";
-        else out += c;
+    out.reserve(value.size());
+    for (unsigned char c : value) {
+        switch (c) {
+        case '\\': out += "\\\\"; break;
+        case '"':  out += "\\\""; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                static constexpr char hex[] = "0123456789ABCDEF";
+                out += "\\x";
+                out += hex[(c >> 4) & 0x0F];
+                out += hex[c & 0x0F];
+            } else {
+                out += static_cast<char>(c);
+            }
+            break;
+        }
     }
     return out;
 }
