@@ -66,6 +66,7 @@ static unsigned long long gEditingScript = 0;
 static bool gOpenScriptEditor = false;
 
 static void ApplyMaterial(UIObject& object, int material) {
+    object.materialId = material;
     switch (material) {
     case 0: // Default
         object.fillColor = {0.25f, 0.55f, 0.95f, 1.0f};
@@ -357,7 +358,33 @@ static std::string EscapeCppString(const std::string& value) {
     return out;
 }
 
-static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vector<UIConnection>& connections) {
+
+static bool WriteProjectData(std::ostream& out, const ObjectRegistry& registry, const Canvas& canvas);
+static bool LoadProjectData(std::istream& in, ObjectRegistry& registry, Canvas& canvas);
+static std::string NexusHexEncode(const std::string& data) {
+    static constexpr char digits[] = "0123456789ABCDEF";
+    std::string out; out.reserve(data.size()*2);
+    for (unsigned char c : data) { out.push_back(digits[c>>4]); out.push_back(digits[c&15]); }
+    return out;
+}
+static bool NexusHexDecode(const std::string& hex, std::string& out) {
+    if (hex.size()%2) return false;
+    auto nibble=[](char c)->int {
+        if(c>='0'&&c<='9') return c-'0';
+        if(c>='A'&&c<='F') return c-'A'+10;
+        if(c>='a'&&c<='f') return c-'a'+10;
+        return -1;
+    };
+    out.clear(); out.reserve(hex.size()/2);
+    for(std::size_t i=0;i<hex.size();i+=2) {
+        int a=nibble(hex[i]), b=nibble(hex[i+1]);
+        if(a<0||b<0) return false;
+        out.push_back(static_cast<char>((a<<4)|b));
+    }
+    return true;
+}
+
+static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const Canvas& canvas, const std::vector<UIConnection>& connections) {
     char path[MAX_PATH] = "GeneratedUI.cpp";
     OPENFILENAMEA dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -433,6 +460,9 @@ static bool SaveGeneratedUIScript(const ObjectRegistry& registry, const std::vec
         }
     }
     file << "    ImGui::End();\n}\n";
+    std::ostringstream projectData;
+    if (!WriteProjectData(projectData, registry, canvas)) return false;
+    file << "\n/* NEXUS_PROJECT_HEX_BEGIN\n" << NexusHexEncode(projectData.str()) << "\nNEXUS_PROJECT_HEX_END */\n";
     return static_cast<bool>(file);
 }
 static bool ImportCppScript(ObjectRegistry& registry, Canvas& canvas, const char* path) {
@@ -582,6 +612,22 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
     if(!input){report="Cannot open C++ source.";return false;}
     std::ostringstream buffer;buffer<<input.rdbuf();const std::string source=buffer.str();
     if(source.empty()){report="C++ source is empty.";return false;}
+    const std::string metadataBegin="/* NEXUS_PROJECT_HEX_BEGIN";
+    const std::string metadataEnd="NEXUS_PROJECT_HEX_END */";
+    const auto metadataAt=source.find(metadataBegin);
+    if(metadataAt!=std::string::npos) {
+        const auto dataStart=source.find('\n',metadataAt);
+        const auto dataEnd=source.find(metadataEnd,dataStart==std::string::npos?metadataAt:dataStart+1);
+        if(dataStart==std::string::npos||dataEnd==std::string::npos){report="Project metadata block is damaged.";return false;}
+        std::string hex,project;
+        for(char c:source.substr(dataStart+1,dataEnd-dataStart-1))
+            if(!std::isspace(static_cast<unsigned char>(c))) hex.push_back(c);
+        if(!NexusHexDecode(hex,project)){report="Project metadata encoding is invalid.";return false;}
+        std::istringstream projectStream(project);
+        if(!LoadProjectData(projectStream,registry,canvas)){report="Project metadata could not be loaded.";return false;}
+        report="Nexus AI restored the complete embedded project: objects, IDs, materials, transforms, text, Display settings, scripts, connections and Canvas view.";
+        return true;
+    }
 
     std::string windowName="Imported Interface";
     const auto beginAt=source.find("ImGui::Begin");
@@ -779,11 +825,10 @@ static bool NexusAIRecreate(ObjectRegistry& registry,Canvas& canvas,const char* 
 }
 
 
-static bool SaveProjectFile(const ObjectRegistry& registry, const Canvas& canvas, const char* path) {
-    std::ofstream out(path,std::ios::binary); if(!out)return false;
-    out<<"NEXUS_UI 6\n"<<registry.size()<<"\n";
+static bool WriteProjectData(std::ostream& out, const ObjectRegistry& registry, const Canvas& canvas) {
+    out<<"NEXUS_UI 7\n"<<registry.size()<<"\n";
     for(const UIObject* o:registry.objects()) if(o)
-        out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '
+        out<<o->id.value()<<' '<<static_cast<int>(o->type)<<' '<<static_cast<int>(o->shape)<<' '<<o->materialId<<' '
            <<std::quoted(o->name)<<' '<<o->transform.position.x<<' '<<o->transform.position.y<<' '
            <<o->transform.size.x<<' '<<o->transform.size.y<<' '<<o->transform.scale.x<<' '<<o->transform.scale.y<<' '<<o->transform.rotation<<' '<<o->cornerRadius<<' '
            <<o->fillColor.r<<' '<<o->fillColor.g<<' '<<o->fillColor.b<<' '<<o->fillColor.a<<' '
@@ -797,15 +842,20 @@ static bool SaveProjectFile(const ObjectRegistry& registry, const Canvas& canvas
     out<<canvasPan.x<<' '<<canvasPan.y<<' '<<canvas.input().zoom()<<' '<<(client.right-client.left)<<' '<<(client.bottom-client.top)<<"\n";
     return static_cast<bool>(out);
 }
-static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
-    std::ifstream in(path,std::ios::binary); if(!in)return false;
+static bool SaveProjectFile(const ObjectRegistry& registry, const Canvas& canvas, const char* path) {
+    std::ofstream out(path,std::ios::binary); if(!out)return false;
+    return WriteProjectData(out,registry,canvas);
+}
+static bool LoadProjectData(std::istream& in, ObjectRegistry& registry, Canvas& canvas) {
     std::string magic; int version=0; in>>magic>>version;
-    if(!in||magic!="NEXUS_UI"||(version!=4&&version!=5&&version!=6))return false;
+    if(!in||magic!="NEXUS_UI"||(version!=4&&version!=5&&version!=6&&version!=7))return false;
     ObjectRegistry loaded; std::size_t count=0; in>>count;
     if(count>100000)return false;
     for(std::size_t i=0;i<count&&in;++i){
         UIObject o; unsigned long long id=0; int type=0,shape=0;
-        in>>id>>type>>shape>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
+        in>>id>>type>>shape;
+        if(in&&version>=7) in>>o.materialId;
+        in>>std::quoted(o.name)>>o.transform.position.x>>o.transform.position.y
           >>o.transform.size.x>>o.transform.size.y>>o.transform.scale.x>>o.transform.scale.y>>o.transform.rotation>>o.cornerRadius>>o.fillColor.r>>o.fillColor.g
           >>o.fillColor.b>>o.fillColor.a>>o.strokeColor.r>>o.strokeColor.g>>o.strokeColor.b>>o.strokeColor.a>>o.strokeWidth
           >>o.opacity>>o.zIndex>>o.visible>>o.locked>>o.enabled>>std::quoted(o.text)>>o.textColor.r>>o.textColor.g>>o.textColor.b>>o.textColor.a>>o.textSize>>o.textCentered>>std::quoted(o.videoPath)>>o.videoMuted;
@@ -840,6 +890,10 @@ static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char
     }
     return true;
 }
+static bool LoadProjectFile(ObjectRegistry& registry, Canvas& canvas, const char* path) {
+    std::ifstream in(path,std::ios::binary); if(!in)return false;
+    return LoadProjectData(in,registry,canvas);
+}
 
 static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
     ImGui::Begin("UI Builder / C++ Script");
@@ -856,7 +910,7 @@ static void DrawUIBuilder(ObjectRegistry& registry, Canvas& canvas) {
         gBuilderStatus = ImportFile(registry, canvas) ? "File imported." : "Import cancelled or failed.";
     ImGui::SameLine();
     if (ImGui::Button("Export UI to .cpp", ImVec2(160,0)))
-        gBuilderStatus = SaveGeneratedUIScript(registry,gConnections) ? "C++ UI script saved." : "Save cancelled or failed.";
+        gBuilderStatus = SaveGeneratedUIScript(registry,canvas,gConnections) ? "C++ UI script saved." : "Save cancelled or failed.";
     ImGui::SameLine();
     if(ImGui::Button("Save project")){
         char path[MAX_PATH]="NexusProject.nui";OPENFILENAMEA d{};d.lStructSize=sizeof(d);
